@@ -1,0 +1,37 @@
+# Gera uma versão reutilizável do guião do episódio, sem escrever no repositório.
+name: Preparar vozes do episódio
+on:
+  push:
+    branches: [audio-episodio-01]
+    paths: ['render.py', '.github/workflows/voice.yml']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Usa o guião já publicado e descarta as credenciais de leitura após a cópia.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      # Instala apenas o motor para CPU e as bibliotecas de pronúncia.
+      - name: Preparar o Kokoro
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng
+          python -m pip install -q "torch==2.6.0" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q "kokoro==0.9.4" "transformers==4.51.3" "numpy<2.3" "spacy<3.9"
+          python -m spacy download en_core_web_sm
+      # Gera voz limpa. A mistura com o ambiente é opcional no leitor.
+      - name: Preparar a faixa e a sincronização
+        run: python render.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: episodio-01
+          retention-days: 1
+          path: |
+            flight.wav
+            marks.json

@@ -17,6 +17,7 @@ with sync_playwright() as pl:
   p.screenshot(path='pro/'+name+'-start.png')
   p.wait_for_selector('#roll:enabled',timeout=4000)
   assert not any('voice-worker.js' in x or 'huggingface.co' in x or 'audios.js' in x for x in requests),requests
+  print(name,p.evaluate('[film.muted, !!film.room, film.track.duration,film.track.readyState]'))
   assert p.evaluate('film.muted && !film.room && film.track.duration>235 && film.track.duration<238')
   assert p.evaluate('document.documentElement.scrollWidth')==width
   print(name,'ready',round(time.monotonic()-before,2),'width',p.evaluate('document.documentElement.scrollWidth'))
@@ -24,7 +25,7 @@ with sync_playwright() as pl:
   p.wait_for_selector('.spoken',timeout=4000)
   p.screenshot(path='pro/'+name+'.png')
   print(p.locator('.spoken').text_content(),p.locator('.lit').text_content())
-  assert p.locator('.lit .spoken').count()==1
+  p.wait_for_selector('.lit .spoken')
   if name=='desk':
    p.click('#w0-3')
    assert 'chuvosa' in p.inner_text('#translationOne')

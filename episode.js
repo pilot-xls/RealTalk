@@ -262,13 +262,13 @@ function filmClock(sec){
 function filmRelease(f){
  f.preparing?.abort();f.preparing=null
  if(f.track){
-  f.track.onended=f.track.ontimeupdate=f.track.onerror=null
+  f.track.onloadedmetadata=f.track.onended=f.track.ontimeupdate=f.track.onerror=null
   f.track.pause();URL.revokeObjectURL(f.track.src);f.track=null
  }
 }
 function filmMode(f){return f.forceTrack?'episode':f.device||db.engine==='device'?'device':'episode'}
 function filmReady(f){
- return f.mode===filmMode(f)&&(f.mode==='device'?!!(synth&&window.SpeechSynthesisUtterance&&voices.length):!!f.track)
+ return f.mode===filmMode(f)&&(f.mode==='device'?!!(synth&&window.SpeechSynthesisUtterance&&voices.length):Number.isFinite(f.track?.duration)&&f.track.duration>0)
 }
 // Os controlos só ficam disponíveis depois de a narração estar no dispositivo.
 function filmLoading(){
@@ -330,7 +330,9 @@ async function filmPrepare(retry=false){
   f.marks=flightMarks;f.prepared=100
   a.preload='auto'
   a.onerror=()=>{if(film===f&&f.track===a){filmPause();filmRelease(f);f.loadError=true;filmLoading()}}
-  a.src=URL.createObjectURL(clip)
+  // O ficheiro já está disponível. O navegador tem de ler os tempos antes de aceitar saltos.
+  a.onloadedmetadata=()=>{if(film===f&&f.track===a)filmLoading()}
+  a.src=URL.createObjectURL(clip);a.load()
  }catch{
   if(valid()){filmRelease(f);f.loadError=true}
  }finally{

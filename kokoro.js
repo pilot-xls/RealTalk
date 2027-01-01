@@ -16,6 +16,8 @@ function engineStatus(){
  return db.engine==='kokoro'?compactStatus()+' O modelo é descarregado para o dispositivo na primeira utilização. Se falhar, volta a selecionar Kokoro para tentar de novo.':'A aplicação dá prioridade às vozes naturais disponíveis no teu dispositivo.'
 }
 function statusChanged(){
+ // A transferência pode terminar enquanto se navega noutra área.
+ if(typeof filmLoading==='function')filmLoading()
  document.querySelectorAll('.engineStatus').forEach(el=>{el.textContent=compactStatus()})
  if($('voiceNote')&&modal.open)$('voiceNote').textContent=engineStatus()
 }
@@ -63,7 +65,7 @@ function getKokoro(text,voice,rate){
  statusChanged()
  const task=new Promise((resolve,reject)=>{
   const id=++t.serial
-  const timer=setTimeout(failKokoro,t.state==='loading'?120000:45000)
+  const timer=setTimeout(failKokoro,t.state==='loading'||(typeof film!=='undefined'&&film?.preparing)?180000:45000)
   t.waiting.set(id,{timer,resolve,reject});t.worker.postMessage({id,voice,text,rate})
  })
  t.cache.set(key,task)

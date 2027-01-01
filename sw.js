@@ -1,5 +1,5 @@
 // Atualiza a versão ao alterar os recursos locais para renovar a cache.
-const versao = "89b40096a4068d9de714"
+const versao = "4ce788f79e467481c6a9"
 const ficheiros = ["400Regular.woff","700Bold.woff","OFL.txt","app.js","audios.js","cases.js","dialogues.js","episode.js","expansion.js","hero.webp","icon-180.png","icon-192.png","icon-512.png","icon.svg","index.html","instalacao.js","kokoro.js","last-flight.webp","manifest.webmanifest","practice-chat.js","speech.js","style.css","terminal.mp3","view0.webp","view1.webp","view2.webp","view3.webp","view4.webp","view5.webp","view6.webp","view7.webp","view8.webp","view9.webp","vocabulary.js","voice-worker.js"]
 // Limita a cache ao caminho desta instalação mesmo quando há outros projetos no domínio.
 const raiz = self.registration.scope
@@ -11,9 +11,10 @@ const recursos = new Set(ficheiros.map(f => new URL(f, raiz).href))
 // Só disponibiliza uma nova versão se todos os recursos essenciais estiverem completos.
 self.addEventListener('install', evento => {
   evento.waitUntil(caches.open(nome).then(cache =>
-    cache.addAll([...recursos].map(url => new Request(url, {cache:'reload'})))))
+    cache.addAll([...recursos].map(url => new Request(url, {cache:'reload'}))))
+    .then(() => self.skipWaiting()))
 })
-// Permite que as sessões abertas acabem antes de apagar as versões anteriores.
+// Mantém as páginas abertas. O próximo carregamento já usa a nova versão completa.
 self.addEventListener('activate', evento => {
   evento.waitUntil((async () => {
     const antigos = (await caches.keys()).filter(chave => chave.startsWith(prefixo) && chave !== nome)

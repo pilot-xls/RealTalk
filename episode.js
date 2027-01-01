@@ -179,7 +179,7 @@ function filmOpen(arg={}){
 function filmLeave(){
  const f=film
  if(!f)return
- filmPause();filmSave();film=null
+ filmPause();filmSave();filmRelease(f);film=null
  try{f.recognition?.abort()}catch{}
  if(f.rec?.state==='recording')f.rec.stop()
  f.stream?.getTracks().forEach(t=>t.stop());clearTimeout(f.limit)
@@ -188,12 +188,12 @@ function filmLeave(){
 function filmPause(){
  const f=film
  if(!f)return
- // Deixa terminar apenas a inferência em curso ao interromper a preparação.
- if(f.preparing){f.preparing=null;if($('prepareEpisode'))$('prepareEpisode').textContent='Preparar áudio completo'}
+ // A pausa conserva o segundo exato. A preparação só é cancelada ao sair ou mudar de motor.
+ if(f.track&&!f.track.paused){f.resumeAt=f.track.currentTime;f.track.pause()}
  f.serial++;f.active=false;clearTimeout(f.timer);f.room?.pause()
  if(f.take){f.take.onended=null;f.take.pause();f.take=null}
  stopAudio()
- if($('roll'))$('roll').innerHTML=ic('play')+(f.at?' Continuar':' Ouvir história')
+ if($('roll'))$('roll').innerHTML=ic('play')+((f.at||f.resumeAt)?' Continuar':' Ouvir história')
  if($('sceneState'))$('sceneState').textContent='Em pausa'
 }
 // Mantém o som ambiente abaixo das falas e nunca o reproduz durante a gravação.
@@ -209,38 +209,148 @@ function filmSound(){
  $('room').textContent=film.muted?'Ambiente desligado':'Ambiente ligado'
  $('room').setAttribute('aria-pressed',String(!film.muted))
 }
-// A primeira frase é mais curta do que a passagem inteira. Pode ouvir-se logo que esteja pronta.
+// Cada excerto canónico mantém a mesma velocidade. O leitor ajusta o ritmo sem gerar tudo de novo.
 function filmChunks(line){
- return line===flight.lines[0]?line.parts.map(p=>p.en):[line.en]
+ return line.parts&&line.en.length>105&&line.parts.map(p=>p.en).join(' ')===line.en?line.parts.map(p=>p.en):[line.en]
 }
-// Alterna só neste episódio. A preferência geral e a posição do ouvinte mantêm-se.
-function filmQuick(){
- const f=film,resume=f.active
- filmPause();f.device=!f.device;filmDraw()
- if(resume)filmPlay(f.at)
+// Só guardamos falas públicas do guião. As gravações do utilizador têm armazenamento separado.
+async function filmCache(){
+ try{return await window.caches?.open('RealTalk-voz-v1-'+new URL('.',location.href).pathname)}catch{return null}
 }
-// A preparação é opcional. Usa a mesma cache da leitura e só pede um excerto de cada vez.
-async function filmPrepare(){
- const f=film,b=$('prepareEpisode')
- if(f.preparing){f.preparing=null;b.textContent='Preparar áudio completo';return}
- filmPause()
- const task=f.preparing={},rate=db.rate
+// A versão do motor, a voz e o texto impedem que se reutilize uma gravação desatualizada.
+async function filmSamples(cache,text,voice,valid){
+ const key=new URL('./audio-local/kokoro-1.2.1/'+voice+'?texto='+encodeURIComponent(text),location.href).href
  try{
-  const t=localTTS
-  if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
-  if(t.context.state!=='running')await t.context.resume()
-  for(const [k,line] of flight.lines.entries()){
-   for(const text of filmChunks(line)){
-    if(film!==f||f.preparing!==task)return
-    if(rate!==db.rate||db.engine!=='kokoro'){b.textContent='Preparar áudio completo';return}
-    b.textContent='Parar preparação · '+(k+1)+' / '+flight.lines.length
-    await getKokoro(text,storyVoice(line.who),rate)
-   }
+  const hit=await cache?.match(key)
+  if(hit){
+   const pcm=new Int16Array(await hit.arrayBuffer())
+   if(pcm.length)return pcm
   }
-  if(f.preparing===task)b.textContent='Áudio preparado a '+String(rate).replace('.',',')+'× · Preparar de novo'
+ }catch{/* Sem cache disponível, continua em memória. */}
+ if(!valid())return
+ // Não retomamos o contexto antes do clique. O navegador pode exigir um gesto para tocar som.
+ const t=localTTS
+ if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
+ const buf=await getKokoro(text,voice,1)
+ if(buf.sampleRate!==24000)throw Error('Frequência de áudio inesperada')
+ const pcm=Int16Array.from(buf.getChannelData(0),v=>Math.round(Math.max(-1,Math.min(1,v))*32767))
+ if(cache)try{await cache.put(key,new Response(pcm.buffer))}catch{/* Uma quota cheia não impede a escuta. */}
+ return pcm
+}
+// Um único WAV permite pausar, procurar e mudar de velocidade sem intervalos entre ficheiros.
+function filmWave(parts,size){
+ const header=new DataView(new ArrayBuffer(44))
+ const label=(at,s)=>Array.from(s,(c,i)=>header.setUint8(at+i,c.charCodeAt(0)))
+ // Cabeçalho PCM mono, 24 kHz, amostras de 16 bits em little endian.
+ label(0,'RIFF');header.setUint32(4,36+size*2,true);label(8,'WAVEfmt ')
+ header.setUint32(16,16,true);header.setUint16(20,1,true);header.setUint16(22,1,true)
+ header.setUint32(24,24000,true);header.setUint32(28,48000,true)
+ header.setUint16(32,2,true);header.setUint16(34,16,true)
+ label(36,'data');header.setUint32(40,size*2,true)
+ return new Blob([header,...parts],{type:'audio/wav'})
+}
+// A faixa pertence ao episódio aberto. Libertá-la também cancela a preparação que lhe deu origem.
+function filmRelease(f){
+ f.preparing=null
+ if(f.track){
+  f.track.onended=f.track.ontimeupdate=f.track.onerror=null
+  f.track.pause();URL.revokeObjectURL(f.track.src);f.track=null
+ }
+}
+function filmMode(f){return f.device||db.engine==='device'?'device':db.cast.join('/')}
+function filmReady(f){
+ return f.mode===filmMode(f)&&(f.mode==='device'?!!(synth&&window.SpeechSynthesisUtterance&&voices.length):!!f.track)
+}
+// Mantém a indicação de progresso separada da posição do leitor e anuncia a mudança de estado.
+function filmLoading(){
+ const f=film
+ if(!f||f.step!==0||!$('audioState'))return
+ const ready=filmReady(f),native=f.mode==='device',failed=!!f.loadError
+ const pct=localTTS.state==='loading'?localTTS.progress:''
+ $('roll').disabled=!ready
+ $('audioProgress').hidden=ready||failed||native
+ $('audioProgress').value=f.prepared||0
+ $('audioState').textContent=ready?(native?'Vozes do dispositivo disponíveis':'Áudio pronto') :
+  failed?'Não foi possível preparar o áudio. Verifica a ligação e tenta novamente.':
+  native?'A aguardar uma voz inglesa do dispositivo…':
+  localTTS.state==='loading'?'A transferir o Kokoro… '+pct:
+  'A preparar as vozes · '+(f.prepared||0)+' de '+flight.lines.length+' passagens'
+ $('audioState').classList.toggle('ready',ready)
+ $('retryAudio').hidden=!failed
+ $('quickVoice').hidden=db.engine!=='kokoro'||(!native&&!voices.length)
+ $('quickVoice').textContent=native?'Voltar ao Kokoro':'Usar vozes do dispositivo'
+ document.querySelectorAll('[data-listen]').forEach(b=>b.disabled=!ready)
+}
+// A voz alternativa mantém a preferência geral intacta.
+function filmQuick(){
+ const f=film
+ filmPause();f.device=!f.device;filmPrepare()
+}
+// Gera só uma fala de cada vez. Uma mudança de voz ou saída invalida a tarefa anterior.
+async function filmPrepare(retry=false){
+ const f=film
+ if(!f||f.step!==0)return
+ const mode=filmMode(f)
+ if(!retry&&mode===f.mode&&(f.preparing||f.track||f.loadError||mode==='device')){filmLoading();return}
+ filmRelease(f);f.mode=mode;f.prepared=0;f.loadError=false
+ if(localTTS.state==='failed'&&mode!=='device')localTTS.state='idle'
+ filmLoading()
+ if(mode==='device')return
+ const token=f.preparing={}
+ const valid=()=>film===f&&f.preparing===token&&filmMode(f)===mode
+ try{
+  const cache=await filmCache(),parts=[],marks=[]
+  let size=0
+  // Os marcadores seguem a duração real da voz de cada personagem, incluindo as pausas.
+  for(const [k,line] of flight.lines.entries()){
+   marks.push(size/24000)
+   for(const text of filmChunks(line)){
+    if(!valid())return
+    const pcm=await filmSamples(cache,text,storyVoice(line.who),valid)
+    if(!valid())return
+    parts.push(pcm);size+=pcm.length
+   }
+   const gap=new Int16Array(line.who===0?9600:5880)
+   parts.push(gap);size+=gap.length
+   f.prepared=k+1;filmLoading()
+  }
+  // Só ativamos o leitor quando todos os excertos estão disponíveis localmente.
+  const a=f.track=new Audio()
+  f.marks=marks;f.resumeAt=null
+  a.preload='auto'
+  a.onerror=()=>{if(film===f&&f.track===a){filmPause();filmRelease(f);f.loadError=true;filmLoading()}}
+  a.src=URL.createObjectURL(filmWave(parts,size))
  }catch{
-  if(f.preparing===task){b.textContent='Não foi possível preparar o áudio';b.disabled=true}
- }finally{if(f.preparing===task)f.preparing=null}
+  if(valid()){filmRelease(f);f.loadError=true}
+ }finally{
+  if(f.preparing===token){
+   f.preparing=null
+   if(film===f&&f.step===0&&filmMode(f)!==mode)filmPrepare()
+  }
+  if(film===f)filmLoading()
+ }
+}
+// A hora do próprio leitor controla o destaque, mesmo em segundo plano ou a outra velocidade.
+function filmStartTrack(f,start,valid){
+ const a=f.track
+ a.currentTime=f.resumeAt??f.marks[start]
+ f.resumeAt=null;a.playbackRate=db.rate
+ a.ontimeupdate=()=>{
+  if(!valid())return
+  let k=0
+  while(k+1<f.marks.length&&f.marks[k+1]<=a.currentTime)k++
+  if(k!==f.at){f.at=k;filmSave();filmNow(flight.lines[k],k)}
+ }
+ a.onended=()=>{
+  if(!valid())return
+  filmPause();f.heard=true;f.finished=true;f.at=0;f.resumeAt=null;filmSave();filmDraw()
+ }
+ filmSave();filmNow(flight.lines[start],start)
+ a.play().catch(()=>{if(valid()){filmPause();notify('Toca em Ouvir para retomar o áudio.')}})
+}
+// A velocidade aplica-se de imediato à faixa pronta, sem alterar a altura da voz.
+function filmRate(){
+ if(film?.track)film.track.playbackRate=db.rate
 }
 // A voz do dispositivo serve de alternativa quando o Kokoro ainda não está disponível.
 function filmSpeak(line,done,fail,peek){
@@ -312,11 +422,14 @@ function filmLine(k){
 function filmPlay(start){
  const f=film
  if(!f||f.busy||f.rec)return
+ // Nem a navegação pelas cenas permite iniciar a leitura com a faixa incompleta.
+ if(f.step===0&&!filmReady(f)){filmPrepare();return}
  filmPause();document.querySelectorAll('audio').forEach(el=>el.pause())
  const serial=f.serial
  f.active=true;f.at=start;f.finished=false
  filmRoom()
  const valid=()=>film===f&&f.serial===serial&&f.active
+ if(f.step===0&&f.track){filmStartTrack(f,start,valid);return}
  function next(){
   if(!valid())return
   const k=f.at
@@ -340,7 +453,8 @@ function filmPlay(start){
   }
   function failed(){
    if(!valid())return
-   filmPause();f.captions=true;filmNow(line,k);$('subBtn').textContent='Ocultar legendas'
+   filmPause();f.captions=true;filmNow(line,k)
+   if(f.step!==0)$('subBtn').textContent='Ocultar legendas'
    $('sceneState').textContent='Sem voz disponível. Escolhe outra voz nas preferências ou avança com o texto.'
   }
   // Na repetição, insere as gravações locais nos lugares de Tom. Sem áudio, lê a resposta escrita.
@@ -363,21 +477,32 @@ function filmRoll(){
  if(f.active){filmPause();return}
  if(f.finished){f.finished=false;f.at=0;filmDraw()}
  filmPlay(f.at)
+ // Em ecrãs pequenos, desloca a capa para fora da área útil de leitura.
+ if(f.step===0&&f.active&&!f.hideText){
+  const panel=$('readerPanel')
+  if(panel?.getBoundingClientRect?.().bottom>window.innerHeight)
+   document.querySelector?.('.filmControls')?.scrollIntoView?.({block:'start'})
+ }
 }
 // Os capítulos e as setas permitem voltar a ouvir uma passagem sem reiniciar o episódio.
 function filmSeek(k,play=false){
  const f=film
  if(f.rec||f.busy)return
  const resume=f.active||play
- filmPause();f.at=Math.max(0,Math.min(flight.lines.length-1,k));f.finished=false;f.waiting=false
+ filmPause();f.resumeAt=null;f.at=Math.max(0,Math.min(flight.lines.length-1,k));f.finished=false;f.waiting=false
  if(f.step===1&&flight.lines[f.at].cue!==null){f.turn=flight.lines[f.at].cue;f.waiting=true}
- filmDraw();if(resume&&!f.waiting)filmPlay(f.at)
+ if(f.step===0){
+  filmSave();filmNow(filmLine(f.at),f.at);filmLoading()
+ }else filmDraw()
+ if(resume&&!f.waiting)filmPlay(f.at)
 }
 // Altera a etapa sem perder as respostas já submetidas.
 function filmStep(step,auto=false,from=0){
  const f=film
  if(f.rec||f.busy)return
- filmPause();filmDropDraft()
+ filmPause();filmDropDraft();f.resumeAt=null
+ // Não reservar o sintetizador para a escuta quando o utilizador preferiu interpretar.
+ if(f.preparing&&step!==0)filmRelease(f)
  if(f.step===2&&f.model){f.model.destroy();f.model=null}
  f.step=step;f.waiting=false;f.finished=false;f.at=step===0&&!auto?(db.flight?.at||0):from;f.original=false;f.retry=false
  f.captions=step===1;f.showPT=db.translate
@@ -396,37 +521,87 @@ function filmRetry(i){
 // Os controlos e a legenda são atualizados sem recriar o leitor ou deslocar a página.
 function filmNow(l,k){
  const f=film
- if(!$('subtitle'))return
+ if(!$('roll'))return
  $('roll').innerHTML=f.active?ic('stop')+' Pausa':ic('play')+(f.finished?' Ouvir de novo':k?' Continuar':' Ouvir história')
  const reply=f.step===3&&!f.original&&l.cue!==null?f.answers[l.cue]:null
  $('sceneState').textContent=f.finished?'Fim do episódio':(reply?'A tua versão':flight.actors[l.who])+' · '+(k+1)+' / '+flight.lines.length
  $('sceneTitle').textContent=flight.chapters[l.chapter]
  $('filmProgress').value=f.finished?flight.lines.length:k+1
- $('subtitle').innerHTML=f.captions?`<p lang="en">${safe(reply?.text||l.en)}</p>${f.showPT&&!reply?'<p class="muted">'+l.pt+'</p>':''}`:'' 
- $('subtitle').hidden=!f.captions
+ $('subtitle').innerHTML=f.step!==0&&f.captions?`<p lang="en">${safe(reply?.text||l.en)}</p>${f.showPT&&!reply?'<p class="muted">'+l.pt+'</p>':''}`:'' 
+ $('subtitle').hidden=f.step===0||!f.captions
  document.querySelectorAll('[data-chapter]').forEach((el,i)=>el.setAttribute('aria-current',String(i===l.chapter)))
- document.querySelectorAll('[data-paragraph]').forEach((el,i)=>el.classList.toggle('onAir',k===i))
+ if(f.step===0){
+  document.querySelectorAll('[data-paragraph]').forEach((el,i)=>{
+   el.classList.toggle('onAir',k===i&&!f.finished)
+   if(i===k&&!f.finished)el.setAttribute('aria-current','true')
+   else el.removeAttribute('aria-current')
+  })
+  if(!f.finished)filmFollow(k)
+ }
 }
 function filmCaptions(pt=false){
+ if(film.step===0){filmReadToggle(pt);return}
  const f=film
  if(pt){f.showPT=!f.showPT;f.captions=true}else f.captions=!f.captions
  $('subBtn').textContent=f.captions?'Ocultar legendas':'Legendas EN'
  $('ptBtn').textContent=f.captions&&f.showPT?'Ocultar PT':'Tradução PT'
  filmNow(filmLine(f.at),f.at)
 }
-// Os textos ingleses só surgem a pedido. A tradução pode abranger uma frase ou um parágrafo.
+// Cada palavra abre a tradução no contexto do parágrafo. A faixa local conserva o instante da pausa.
+function filmWord(k,n){
+ const f=film,resume=f.active&&!!f.track
+ filmPause()
+ wordBox(k,n,-1,flight.id)
+ if(resume){
+  const serial=f.serial
+  modal.addEventListener('close',()=>{
+   if(film===f&&f.serial===serial&&f.step===0&&!modal.open&&filmReady(f))filmPlay(f.at)
+  },{once:true})
+ }
+}
+// Mostra um texto seguido, com os diálogos identificados e sem repetir os controlos do leitor.
 function flightText(){
  return flight.lines.map((l,k)=>{
   let w=0
-  const parts=l.parts.map((p,j)=>`<span lang="en">${p.en.replace(wordPattern,word=>`<button class="word" onclick="filmPause();wordBox(${k},${w++},-1,flight.id)">${word}</button>`)}</span> <button class="miniPT" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button><span class="filmPT" id="tr${k}-${j}" hidden>${p.pt}</span>`).join(' ')
-  return `${flight.starts.includes(k)?'<h3>'+flight.chapters[l.chapter]+'</h3>':''}<article data-paragraph="${k}"><div class="row"><strong>${flight.actors[l.who]}</strong><div class="actions"><button aria-label="Ouvir parágrafo ${k+1}" onclick="filmOne(${k})">${ic('speaker')}</button><button class="source" onclick="filmTranslate(${k},-1,this)">Traduzir parágrafo</button></div></div><p>${parts}</p></article>`
+  const parts=l.parts.map((p,j)=>{
+   const words=p.en.replace(wordPattern,word=>`<button class="word" onclick="filmWord(${k},${w++})">${word}</button>`)
+   return `<span lang="en">${words}</span> <button class="miniPT" aria-pressed="${film.showPT}" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button><span class="filmPT" id="tr${k}-${j}" ${film.showPT?'':'hidden'}>${p.pt}</span>`
+  }).join(' ')
+  const name=l.who?`<strong class="who">${flight.actors[l.who]}</strong> `:''
+  return `${flight.starts.includes(k)?'<h3>'+flight.chapters[l.chapter]+'</h3>':''}<article data-paragraph="${k}" id="reading${k}"><p>${name}${parts}</p>
+  <div class="actions readActions"><button class="source" data-listen onclick="filmSeek(${k},true)" aria-label="Ouvir a partir do parágrafo ${k+1}">${ic('play')} Ouvir daqui</button><button class="source" aria-label="Traduzir parágrafo ${k+1}" onclick="filmTranslate(${k},-1,this)">Traduzir parágrafo</button></div></article>`
  }).join('')
+}
+// Não desloca a página inteira. Acompanha apenas o texto dentro da área de leitura.
+function filmFollow(k){
+ const box=$('reading'),p=$('reading'+k)
+ if(!box||!p||box.hidden||!box.clientHeight)return
+ const top=p.offsetTop,space=box.clientHeight
+ if(top<box.scrollTop+12||top+p.offsetHeight>box.scrollTop+space-28){
+  const smooth=film.active&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  box.scrollTo({top:Math.max(0,top-space*.20),behavior:smooth?'smooth':'instant'})
+ }
+}
+// A tradução integral não altera a preferência dos restantes exercícios.
+function filmReadToggle(pt){
+ const f=film
+ if(pt){
+  f.showPT=!f.showPT;f.hideText=false
+  document.querySelectorAll('#reading .filmPT').forEach(el=>el.hidden=!f.showPT)
+  document.querySelectorAll('#reading .miniPT').forEach(el=>el.setAttribute('aria-pressed',String(f.showPT)))
+  document.querySelectorAll('#reading .readActions button:last-child').forEach(el=>el.textContent=f.showPT?'Ocultar parágrafo em PT':'Traduzir parágrafo')
+ }else f.hideText=!f.hideText
+ $('readerPanel').hidden=!!f.hideText
+ $('subBtn').textContent=f.hideText?'Mostrar texto':'Ocultar texto'
+ $('ptBtn').textContent=f.showPT?'Ocultar PT':'Tradução PT'
+ if(!f.hideText)filmFollow(f.at)
 }
 function filmTranslate(k,j,b){
  const spans=flight.lines[k].parts.map((_,n)=>$('tr'+k+'-'+n))
  if(j>=0){spans[j].hidden=!spans[j].hidden;b.setAttribute('aria-pressed',String(!spans[j].hidden))}
  else{
   const show=spans.some(el=>el.hidden)
+  $('reading'+k).querySelectorAll('.miniPT').forEach(btn=>btn.setAttribute('aria-pressed',String(show)))
   spans.forEach(el=>el.hidden=!show);b.textContent=show?'Ocultar parágrafo em PT':'Traduzir parágrafo'
  }
 }
@@ -441,16 +616,17 @@ function filmPlayer(f){
  <div id="subtitle" hidden></div>
  <div class="row flex filmControls"><div class="actions">
  <button class="round" onclick="filmSeek(film.at-1)" aria-label="Parágrafo anterior">◀</button>
- <button class="primary" id="roll" onclick="filmRoll()"></button>
+ <button class="primary" id="roll" ${f.step===0?'disabled':''} onclick="filmRoll()"></button>
  <button class="round" onclick="filmSeek(film.at+1)" aria-label="Parágrafo seguinte">▶</button>
  <button class="source" onclick="filmSeek(0)">Do início</button></div>${speedButtons()}</div>
- <div class="actions filmOptions"><button id="subBtn" onclick="filmCaptions()">${f.captions?'Ocultar legendas':'Legendas EN'}</button>
- <button id="ptBtn" onclick="filmCaptions(true)">${f.captions&&f.showPT?'Ocultar PT':'Tradução PT'}</button>
+ <div class="actions filmOptions"><button id="subBtn" onclick="filmCaptions()">${!f.step?(f.hideText?'Mostrar texto':'Ocultar texto'):f.captions?'Ocultar legendas':'Legendas EN'}</button>
+ <button id="ptBtn" onclick="filmCaptions(true)">${(!f.step||f.captions)&&f.showPT?'Ocultar PT':'Tradução PT'}</button>
  <button id="room" aria-pressed="${!f.muted}" onclick="filmSound()">Ambiente ${f.muted?'desligado':'ligado'}</button></div>
- ${f.device?'<small>Vozes do dispositivo neste episódio</small>':'<small class="engineStatus">'+compactStatus()+'</small>'}
- ${db.engine==='kokoro'?`<div class="actions filmOptions">
- ${!act&&!replay&&!f.device&&localTTS.state!=='failed'?'<button id="prepareEpisode" onclick="filmPrepare()">Preparar áudio completo</button>':''}
- ${f.device||voices.length?'<button onclick="filmQuick()">'+(f.device?'Voltar ao Kokoro':'Usar vozes do dispositivo')+'</button>':''}</div>`:''}
+ ${f.step===0?`<div class="audioLoad">
+ <progress id="audioProgress" value="0" max="${flight.lines.length}" aria-label="Preparação do áudio"></progress>
+ <div class="row flex"><small id="audioState" role="status"></small><button class="source" id="retryAudio" hidden onclick="filmPrepare(true)">Tentar de novo</button>
+ <button class="source" id="quickVoice" hidden onclick="filmQuick()"></button></div></div>`:
+ f.device?'<small>Vozes do dispositivo neste episódio</small>':'<small class="engineStatus">'+compactStatus()+'</small>'}
  ${f.finished||(!act&&!replay&&f.heard)?'<button class="primary" onclick="filmStep(1)">Interpretar o Tom</button>':''}
  </section>`
 }
@@ -501,7 +677,9 @@ function filmDraw(){
  <div class="filmSteps">${flightParts.map((name,i)=>`<button aria-pressed="${i===f.step}" ${i>1&&!done&&i!==f.step?'disabled':blocked} onclick="filmStep(${i})"><span>0${i+1}</span> ${name}</button>`).join('')}</div>
  ${f.step===2?filmReview(f):`<div class="filmLayout"><div class="stack">
  ${f.waiting?filmPrompt(f):filmPlayer(f)}
- ${f.step===0?`<details class="panel scriptText"><summary>Ler a história completa</summary><p class="muted">Toca numa palavra para a ouvires ou guardares. Usa PT junto de uma frase para veres a tradução.</p>${flightText()}</details>`:''}
+ ${f.step===0?`<section class="panel scriptText" id="readerPanel" ${f.hideText?'hidden':''}>
+ <small>Toca numa palavra para veres a tradução ou em PT para traduzires a frase.</small>
+ <div id="reading" role="region" aria-label="Texto da história" tabindex="0">${flightText()}</div></section>`:''}
  </div><aside class="stack filmSide">
  ${f.step===1?`<div class="panel stack"><h3>O teu papel</h3><p>Vais voltar para casa depois de uma semana em Londres. A Sarah, a tua mulher, está à tua espera.</p><small>${done} de 8 falas guardadas</small><button class="source" onclick="filmSeek(cues.find(c=>c.k>=film.at)?.k??cues[0].k)">Ir à próxima fala</button>${done?'<button class="border" onclick="filmStep(2)">Rever até aqui</button>':''}</div>`:`<div class="panel stack"><span class="label">Cenas · ≈ 4 min</span>${flight.chapters.map((title,i)=>`<button data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span>${title}</button>`).join('')}</div>`}
  ${f.step===0?'<button class="border" onclick="filmStep(1)">Entrar no papel de Tom</button>':''}
@@ -509,6 +687,7 @@ function filmDraw(){
  </section>`
  if(f.step!==2&&!f.waiting){
   filmNow(filmLine(f.at),f.at)
+  if(f.step===0)filmPrepare()
   if(f.step===1&&!f.active)$('roll').innerHTML=ic('play')+(f.at?' Continuar a cena':' Começar a cena')
  }
 }

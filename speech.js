@@ -10,6 +10,8 @@ function score(v){
 }
 function refreshVoices(){
  voices=(synth?.getVoices?.()||[]).filter(v=>/^en(?:[-_]|$)/i.test(v.lang)).sort((a,b)=>score(b)-score(a))
+ // Ativa a alternativa apenas depois de o dispositivo anunciar uma voz inglesa.
+ if(typeof filmLoading==='function')filmLoading()
  if($('voiceList')&&modal.open)$('voiceList').innerHTML=voiceOptions()
 }
 function chosen(k){

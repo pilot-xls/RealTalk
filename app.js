@@ -43,9 +43,13 @@ function header(){
 function popup(title,body){modal.innerHTML=`<div class="stack"><div class="row"><h2>${title}</h2><button class="round" aria-label="Fechar" onclick="modal.close()">${ic('close')}</button></div>${body}</div>`;if(!modal.open)modal.showModal();modal.scrollTop=0}
 modal.addEventListener('click',e=>{if(e.target===modal&&e.clientX>0)modal.close()})
 function settings(){if(film?.rec||film?.busy)return
- if(film)filmPause()
+ if(film){
+  filmPause()
+  // Confere se houve uma alteração de voz ao fechar as preferências.
+  if(!modal.open)modal.addEventListener('close',()=>{if(film?.step===0)filmDraw()},{once:true})
+ }
  popup('Preferências',`${translationButton()}<h3>Vozes em inglês</h3>${engineOptions()}<div id="voiceList" class="stack">${voiceOptions()}</div><small id="voiceNote">${engineStatus()}</small><p>Velocidade do áudio</p>${speedButtons()}<button class="border" onclick="db.dark=!db.dark;persist();header();settings()">${ic(db.dark?'sun':'moon')}Usar modo ${db.dark?'claro':'escuro'}</button><small>O progresso, o caderno e as gravações ficam neste navegador.</small>`)}
-function speedButtons(){return `<div class="tabs">${[.75,1,1.25].map(x=>`<button class="tab ${db.rate===x?'on':''}" onclick="db.rate=${x};persist();if(player)player.playbackRate=db.rate;this.parentNode.outerHTML=speedButtons()">${String(x).replace('.',',')}×</button>`).join('')}</div>`}
+function speedButtons(){return `<div class="tabs">${[.75,1,1.25].map(x=>`<button class="tab ${db.rate===x?'on':''}" onclick="db.rate=${x};persist();if(player)player.playbackRate=db.rate;filmRate();this.parentNode.outerHTML=speedButtons()">${String(x).replace('.',',')}×</button>`).join('')}</div>`}
 // O histórico do navegador permite voltar ao cenário depois de abrir uma conversa.
 function go(p,arg='',replace=false){
  if(recording||pending){notify('Termina primeiro a gravação.');return}
@@ -297,6 +301,8 @@ function wordBox(k,n,index=-1,sourceId=null){
  <label>Nota pessoal<textarea rows="2" id="note" placeholder="Escreve aqui as tuas notas…">${safe(db.words[found]?.note||'')}</textarea></label>
  ${found!==-1?`<button class="border" onclick="review(${found})">Praticar esta palavra</button>`:''}
  <small>${l===flight?flight.name:cases[l.scene].name+' · '+times[l.time]}</small><small class="engineStatus" role="status">${compactStatus()}</small>`)
+ // No episódio a tradução é a primeira informação a consultar.
+ if(l===flight&&$('translationOne').hidden)toggleOne()
  $('wordSave').onclick=()=>{
  const item={id:l.id,k,word,note:$('note').value.trim()}
  if(found<0)db.words.unshift(item);else db.words[found]=item

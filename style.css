@@ -261,7 +261,7 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
 .filmShell #subtitle,.filmShell blockquote,.filmCompare section,.expression{padding:18px;background:var(--soft);border-radius:15px;margin:0;overflow-wrap:anywhere;line-height:1.6}
 .filmShell #subtitle p[lang=en],.filmShell blockquote p{font-size:1.24rem}
 .filmShell #subtitle .muted,.filmShell blockquote p,.roleLead p{margin-top:8px}
-.filmControls .actions{gap:7px}.filmControls .tabs{max-width:200px}
+.filmControls{scroll-margin-top:14px}.filmControls .actions{gap:7px}.filmControls .tabs{max-width:200px}
 .filmControls #roll{min-width:145px}.filmControls .round{font-size:.8rem}
 .filmControls .tab{padding:5px 10px;min-height:34px}
 .filmPanel label input{width:auto;vertical-align:middle}
@@ -305,4 +305,35 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  .filmPanel .actions>button{max-width:100%}
  .scriptText .row .actions{gap:5px}
  .filmShell h2{font-size:1.25rem}.scriptText article{padding:9px}
+}
+/* A preparação das vozes tem um indicador independente da posição na história. */
+.audioLoad{display:grid;gap:8px}
+.audioLoad .row{gap:6px 12px}
+.audioLoad .ready{color:var(--green);font-weight:700}
+.audioLoad .ready::before{content:'✓ ';font-weight:700}
+.audioLoad button,.readActions button{font-size:.87rem}
+.filmPanel #audioProgress{height:5px}
+.filmPanel:has(#roll:disabled) #filmProgress{visibility:hidden}
+/* A área de leitura mantém os controlos à mão mesmo quando o texto avança. */
+#readerPanel{padding:18px 20px}
+#readerPanel>small{display:block;margin:0 6px 12px;font-size:.88rem}
+#reading{position:relative;max-height:clamp(245px,44vh,510px);overflow:auto;scrollbar-width:thin;padding:0 8px 18px 0}
+#reading h3{margin:18px 10px 10px;color:var(--muted);font-size:.94rem;letter-spacing:0}
+#reading h3:first-child{margin-top:4px}
+#reading article{padding:9px 12px;margin:0 0 3px;border-radius:10px}
+#reading p{font-size:1.13rem;line-height:1.85}
+#reading .who{color:var(--accent);font-size:.95em}
+#reading .who::after{content:' · '}
+#reading .miniPT{opacity:.75;font-size:.68rem;line-height:1.2;padding:3px 4px;vertical-align:2px}
+#reading .miniPT[aria-pressed=true]{color:var(--paper);background:var(--accent);opacity:1}
+#reading .filmPT{font-size:.94em;line-height:1.55}
+#reading .readActions{display:none;margin:7px 0 2px;gap:8px 18px}
+#reading article.onAir .readActions,#reading article:focus-within .readActions{display:flex}
+#reading .readActions svg{width:15px;height:15px}
+@media(max-width:620px){
+ #readerPanel{padding:12px 9px}
+ #reading{padding-right:3px}
+ #reading p{font-size:1.05rem}
+ #reading article{padding:9px}
+ #reading .miniPT{padding:5px}
 }

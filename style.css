@@ -352,8 +352,11 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
 #reading .who2{color:#ae4861}#reading .who3{color:#087562}
 .dark #reading .who2{color:#ffb6c4}.dark #reading .who3{color:#7edac7}
 #reading p{font:400 var(--size)/1.78 Georgia,'Times New Roman',serif;color:var(--fg);overflow-wrap:anywhere}
-#reading .word{line-height:inherit;vertical-align:baseline}
-#reading .miniPT{font:700 10px DM,Arial,sans-serif;vertical-align:super;line-height:1.4;padding:2px 3px;color:var(--muted);margin:0 0 0 1px;border-radius:4px}
+/* A transição comum dos botões confundia palavras curtas e atrasava a troca de tema. */
+.listen button{transition:none}
+#reading .unit{white-space:nowrap}
+#reading .word{line-height:1.24;vertical-align:baseline}
+#reading .miniPT{font:700 10px DM,Arial,sans-serif;vertical-align:3px;line-height:1.4;padding:2px 3px;color:var(--muted);margin:0 0 0 1px;border-radius:4px}
 #reading .miniPT[aria-pressed=true],#reading .miniPT:hover{color:var(--accent);background:var(--soft)}
 #reading .filmPT{font:400 .86em/1.55 DM,Arial,sans-serif;padding:4px 0 5px}
 #reading .fromHere,#reading .wholePT{height:30px;font-size:.72rem;border-radius:100%;color:var(--muted);margin-top:3px;opacity:.5}
@@ -405,7 +408,7 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  .transport{padding:14px 14px 11px}.headingLine h2{font-size:1.17rem}
  .overline{font-size:.68rem}
  .timeline{margin:7px 0;gap:8px}
- .deck #roll{font-size:.83rem;padding:7px 10px;min-width:0;gap:5px;min-height:40px}
+ .deck #roll{font-size:.83rem;padding:7px 10px;min-width:124px;gap:5px;min-height:40px}
  .deck #roll svg{width:14px}
  .turnPage,.begin{width:31px}.deck select{padding:6px 3px;font-size:.8rem;max-width:68px}
  .ambience{margin-left:3px}
@@ -420,6 +423,6 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  .sections{margin:0 5px}
 }
 @media(max-width:370px){
- .begin{display:none}.deck select{margin-left:auto}
+ .begin{display:none}.deck #roll{min-width:110px;padding-inline:5px}.deck select{margin-left:auto}
  .readTools button{padding:3px 4px;font-size:.74rem}
 }

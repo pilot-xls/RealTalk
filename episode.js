@@ -388,7 +388,13 @@ function filmStartTrack(f,start,valid){
  a.currentTime=f.resumeAt??f.marks[start]
  f.resumeAt=null;a.playbackRate=db.rate
  const tick=()=>{if(valid())filmPosition(f,a.currentTime)}
- const frame=()=>{if(!valid())return;tick();f.frame=requestAnimationFrame(frame)}
+ // Limita leituras de layout em ecrãs de alta frequência.
+ let last=-100
+ const frame=(now=0)=>{
+  if(!valid())return
+  if(now-last>24){tick();last=now}
+  f.frame=requestAnimationFrame(frame)
+ }
  a.ontimeupdate=tick
  a.onended=()=>{
   if(!valid())return
@@ -641,7 +647,7 @@ function filmWord(k,n){
 function readingDesk(f,done){
  const control=(name,label,body)=>`<button class="turnPage" aria-label="${label}" onclick="filmSeek(film.at${name})">${body}</button>`
  const steps=flightParts.map((label,i)=>`<button aria-pressed="${i===0}" ${i>1&&!done?'disabled':''} onclick="filmStep(${i})"><span>0${i+1}</span> ${label}</button>`).join('')
- const chapters=flight.chapters.map((title,i)=>`<button class="chapter" data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span><b>${title}</b><small>${filmClock(flightTiming[flight.starts[i]][0][0])}</small></button>`).join('')
+ const chapters=flight.chapters.map((title,i)=>`<button class="chapter" data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true);if(window.innerWidth<=850)document.querySelector('.transport').scrollIntoView({block:'start'})"><span>0${i+1}</span><b>${title}</b><small>${filmClock(flightTiming[flight.starts[i]][0][0])}</small></button>`).join('')
  return `<section class="filmShell listen">
  <div class="episodeLine"><button class="backHome" aria-label="Início" onclick="go('home')">${ic('back')}</button><div><h1 lang="en">The Last Flight Home</h1>
  <small>Episódio 01 · Ficção · Heathrow</small></div>
@@ -658,7 +664,7 @@ function readingDesk(f,done){
  ${control('+1','Parágrafo seguinte',ic('back'))}</div>
  <button class="begin" aria-label="Do início" title="Do início" onclick="filmSeek(0)">↺</button>
  <select aria-label="Velocidade do áudio" onchange="db.rate=Number(this.value);filmRate();persist()">${[.75,1,1.25].map(x=>`<option value="${x}" ${x===db.rate?'selected':''}>${String(x).replace('.',',')}×</option>`).join('')}</select>
- <button class="ambience" id="room" aria-pressed="${!f.muted}" onclick="filmSound()" title="Som ambiente">${ic('speaker')}<span>Ambiente</span></button></div>
+ <button class="ambience" id="room" aria-pressed="${!f.muted}" aria-label="Som ambiente" onclick="filmSound()" title="Som ambiente">${ic('speaker')}<span>Ambiente</span></button></div>
  <div class="loadLine"><progress id="audioProgress" value="0" max="36" aria-label="Preparação do áudio"></progress><small id="audioState" role="status"></small>
  <button class="source" id="retryAudio" hidden onclick="filmPrepare(true)">Tentar de novo</button><button class="source" id="quickVoice" hidden onclick="filmQuick()"></button></div>
  <div id="subtitle" hidden></div></div>
@@ -681,8 +687,13 @@ function flightText(){
  return flight.lines.map((l,k)=>{
   let w=0
   const parts=l.parts.map((p,j)=>{
-   const words=p.en.replace(wordPattern,word=>`<button class="word" id="w${k}-${w}" onclick="filmWord(${k},${w++})">${word}</button>`)
-   return `<span lang="en" id="phrase${k}-${j}" class="phrase">${words}</span><button class="miniPT" aria-pressed="${!!film.showPT}" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button><span class="filmPT" id="tr${k}-${j}" ${film.showPT?'':'hidden'}>${p.pt}</span>`
+   // A última palavra, a pontuação e o acesso à tradução ficam sempre na mesma linha.
+   const translate=`<button lang="pt-PT" class="miniPT" aria-pressed="${!!film.showPT}" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button>`
+   const words=p.en.split(' ').map((part,i,all)=>{
+    const html=part.replace(wordPattern,word=>`<button class="word" id="w${k}-${w}" onclick="filmWord(${k},${w++})">${word}</button>`)
+    return `<span class="unit">${html}${i===all.length-1?translate:''}</span>`
+   }).join(' ')
+   return `<span lang="en" id="phrase${k}-${j}" class="phrase">${words}</span><span class="filmPT" id="tr${k}-${j}" ${film.showPT?'':'hidden'}>${p.pt}</span>`
   }).join(' ')
   const header=flight.starts.includes(k)&&k>0?`<h3>${flight.chapters[l.chapter]}</h3>`:''
   const actor=l.who?`<span class="actor who${l.who}">${flight.actors[l.who]}</span>`:''

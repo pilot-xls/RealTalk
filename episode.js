@@ -380,9 +380,18 @@ function filmScrub(el){
  const f=film,sec=Number(el.value)
  if(!f||!filmReady(f))return
  if(!f.track){filmSeek(filmIndex(flightMarks,sec));return}
+ // A tecla End e o gesto de arrastar até ao fim equivalem ao fim natural da história.
+ if(sec>=flightLength-.05){
+  f.track.currentTime=f.track.duration
+  filmFinishTrack(f);return
+ }
  if(f.finished){f.finished=false;filmNow(flight.lines[f.at],f.at)}
  f.track.currentTime=sec;f.resumeAt=f.active?null:sec
  filmPosition(f,sec)
+}
+// Mantém o progresso e o botão de repetição iguais nos dois percursos de conclusão.
+function filmFinishTrack(f){
+ filmPause();f.heard=true;f.finished=true;f.at=0;f.resumeAt=null;filmSave();filmDraw()
 }
 // Lê o relógio do áudio a cada imagem para acompanhar palavras curtas. Em segundo plano usa timeupdate.
 function filmStartTrack(f,start,valid){
@@ -401,7 +410,7 @@ function filmStartTrack(f,start,valid){
  a.ontimeupdate=tick
  a.onended=()=>{
   if(!valid())return
-  filmPause();f.heard=true;f.finished=true;f.at=0;f.resumeAt=null;filmSave();filmDraw()
+  filmFinishTrack(f)
  }
  filmSave();filmNow(flight.lines[start],start)
  if(typeof requestAnimationFrame==='function')frame()

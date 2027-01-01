@@ -164,14 +164,14 @@ function filmCover(){
 // Guarda a posição de leitura e as respostas já confirmadas, nunca o fluxo do microfone.
 function filmSave(){
  if(!film)return
- db.flight={heard:film.heard,at:film.step===0?film.at:db.flight?.at||0,answers:film.answers,ending:film.ending,muted:film.muted,runs:film.runs}
+ db.flight={heard:film.heard,at:film.step===0?film.at:db.flight?.at||0,answers:film.answers,ending:film.ending,muted:film.muted,mix:2,runs:film.runs}
  persist()
 }
 // O estado temporário pertence apenas ao episódio que está aberto.
 function filmOpen(arg={}){
  const old=db.flight||{}
  film={at:arg?.k??old.at??0,step:0,heard:!!old.heard,answers:old.answers||[],ending:!!old.ending,runs:old.runs||0,
- muted:old.muted??false,captions:arg?.k!=null,showPT:db.translate,turn:0,serial:0,active:false,stream:null,rec:null}
+ muted:old.mix===2?old.muted:true,captions:arg?.k!=null,showPT:db.translate,turn:0,serial:0,active:false,stream:null,rec:null}
  if(arg?.phase===2&&film.answers.some(Boolean))film.step=2
  filmDraw()
 }
@@ -190,170 +190,242 @@ function filmPause(){
  if(!f)return
  // A pausa conserva o segundo exato. A preparação só é cancelada ao sair ou mudar de motor.
  if(f.track&&!f.track.paused){f.resumeAt=f.track.currentTime;f.track.pause()}
+ if(f.frame){cancelAnimationFrame(f.frame);f.frame=null}
  f.serial++;f.active=false;clearTimeout(f.timer);f.room?.pause()
  if(f.take){f.take.onended=null;f.take.pause();f.take=null}
  stopAudio()
  if($('roll'))$('roll').innerHTML=ic('play')+((f.at||f.resumeAt)?' Continuar':' Ouvir história')
  if($('sceneState'))$('sceneState').textContent='Em pausa'
 }
-// Mantém o som ambiente abaixo das falas e nunca o reproduz durante a gravação.
+// Cada frase tem início, fim, posição no parágrafo e intervalos das palavras em segundos.
+const flightLength=236.845
+const flightTiming=[
+ [[0.0,3.075,0,[[0.35,0.4625],[0.4625,0.5625],[0.5625,0.6625],[0.6625,0.95],[0.95,1.4875],[1.4875,1.875],[1.875,1.975],[1.975,2.775]]],[3.165,8.74,8,[[3.515,3.8525],[3.8525,3.99],[3.99,4.315],[4.315,4.715],[4.715,5.0275],[5.0275,5.165],[5.165,5.915],[6.04,6.1775],[6.1775,6.44],[6.44,6.565],[6.565,6.89],[6.89,7.24],[7.24,7.44],[7.44,7.54],[7.54,7.715],[7.715,8.465]]]],
+ [[8.99,12.065,0,[[9.34,9.4775],[9.4775,9.7525],[9.7525,9.9525],[9.9525,10.365],[10.365,10.5025],[10.5025,10.5775],[10.5775,10.74],[10.74,11.015],[11.015,11.79]]],[12.155,14.63,9,[[12.555,12.805],[12.805,13.055],[13.055,13.38],[13.38,13.605],[13.605,14.33]]]],
+ [[14.88,21.255,0,[[15.23,15.33],[15.33,15.48],[15.48,15.7425],[15.7425,16.18],[16.18,16.355],[16.355,16.4425],[16.4425,16.5675],[16.5675,17.355],[17.48,17.6175],[17.6175,17.755],[17.755,18.13],[18.13,18.28],[18.28,18.505],[18.505,19.0175],[19.0175,19.1425],[19.1425,19.2425],[19.2425,19.605],[19.605,20.08],[20.08,20.1675],[20.1675,20.305],[20.305,20.98]]],[21.345,23.245,21,[[21.695,21.8575],[21.8575,22.1575],[22.1575,22.295],[22.295,22.97]]]],
+ [[23.495,24.745,0,[[23.745,24.445]]],[24.835,28.26,1,[[25.085,25.2225],[25.2225,25.36],[25.36,25.66],[25.66,25.76],[25.76,26.035],[26.035,26.185],[26.185,26.2975],[26.2975,26.385],[26.385,26.76],[26.76,27.085],[27.085,27.985]]],[28.35,30.275,12,[[28.6,28.85],[28.85,29.05],[29.05,29.175],[29.175,29.975]]]],
+ [[30.525,32.325,0,[[30.775,31.225],[31.3125,32.025]]],[32.415,36.565,2,[[32.64,32.74],[32.74,32.9525],[32.9525,33.265],[33.265,33.415],[33.415,34.215],[34.215,34.3525],[34.3525,34.565],[34.565,34.965],[34.965,35.165],[35.165,35.29],[35.29,35.5025],[35.5025,36.265]]],[36.655,39.13,14,[[36.88,37.055],[37.055,37.28],[37.28,37.6425],[37.6425,37.755],[37.755,37.955],[37.955,38.855]]]],
+ [[39.38,43.105,0,[[39.63,39.7675],[39.7675,39.88],[39.88,40.28],[40.28,40.4175],[40.4175,40.705],[40.705,40.855],[40.855,41.38],[41.38,41.505],[41.505,41.805],[41.805,41.905],[41.905,42.83]]]],
+ [[43.355,46.48,0,[[43.58,43.98],[43.98,44.28],[44.355,44.63],[44.63,44.755],[44.755,45.13],[45.13,45.355],[45.355,45.5175],[45.5175,46.205]]],[46.57,48.545,8,[[46.795,47.145],[47.145,47.27],[47.27,47.395],[47.395,48.245]]]],
+ [[48.795,52.095,0,[[49.145,49.3825],[49.3825,49.745],[49.745,49.9575],[49.9575,50.295],[50.295,50.3825],[50.3825,50.5075],[50.5075,50.8575],[50.8575,50.9325],[50.9325,51.0575],[51.0575,51.82]]],[52.185,55.51,10,[[52.56,52.6975],[52.6975,52.8225],[52.8225,53.285],[53.36,53.46],[53.46,53.785],[53.785,54.06],[54.06,54.21],[54.21,54.3475],[54.3475,55.235]]]],
+ [[55.76,58.46,0,[[56.01,56.31],[56.385,56.535],[56.535,56.735],[56.735,57.01],[57.01,57.11],[57.11,57.535],[57.535,58.16]]],[58.55,61.9,7,[[58.775,58.95],[58.95,59.175],[59.175,59.625],[59.625,59.8375],[59.8375,60.3375],[60.3375,60.5625],[60.5625,60.8125],[60.8125,61.625]]]],
+ [[62.15,63.75,0,[[62.4,62.6],[62.65,63.425]]],[63.84,66.69,2,[[64.09,64.265],[64.265,64.565],[64.565,64.79],[64.79,64.965],[64.965,65.14],[65.14,65.39],[65.39,65.4775],[65.4775,65.59],[65.59,66.415]]]],
+ [[66.94,68.965,0,[[67.165,67.4775],[67.4775,67.7275],[67.7275,67.915],[67.915,68.04],[68.04,68.69]]],[69.055,72.955,5,[[69.28,69.5175],[69.5175,69.8175],[69.8175,69.98],[69.98,70.0925],[70.0925,70.4925],[70.4925,70.58],[70.58,70.8425],[70.8425,71.3175],[71.3175,71.755],[71.855,72.0675],[72.0675,72.68]]]],
+ [[73.205,74.63,0,[[73.455,73.755],[73.755,74.305]]],[74.72,76.62,2,[[74.945,75.02],[75.02,75.32],[75.32,75.6825],[75.6825,76.32]]],[76.71,79.51,6,[[76.96,77.1475],[77.1475,77.21],[77.21,77.485],[77.485,77.785],[77.785,78.135],[78.135,78.2225],[78.2225,78.3225],[78.3225,79.21]]]],
+ [[79.76,80.885,0,[[80.01,80.585]]],[80.975,82.7,1,[[81.2,81.5125],[81.5125,81.675],[81.725,82.4]]],[82.79,85.165,4,[[83.015,83.2275],[83.2275,83.915],[83.915,84.09],[84.09,84.89]]]],
+ [[85.415,87.44,0,[[85.765,85.89],[85.89,86.1775],[86.1775,86.49],[86.49,87.165]]],[87.53,90.705,4,[[87.88,87.9925],[87.9925,88.08],[88.08,88.355],[88.355,88.605],[88.605,88.83],[88.83,89.18],[89.255,89.405],[89.405,89.7675],[89.7675,90.43]]]],
+ [[90.955,98.205,0,[[91.33,91.5675],[91.5675,91.705],[91.705,92.055],[92.055,92.705],[92.8425,93.205],[93.205,93.3925],[93.3925,93.83],[93.83,94.0925],[94.0925,94.1925],[94.1925,94.705],[94.705,94.8425],[94.8425,94.9425],[94.9425,95.2425],[95.2425,95.98],[96.1425,96.48],[96.48,96.6425],[96.6425,97.13],[97.13,97.28],[97.28,97.93]]],[98.295,102.095,19,[[98.67,98.995],[98.995,99.32],[99.32,99.5575],[99.5575,99.645],[99.645,99.8325],[99.8325,99.9325],[99.9325,100.5325],[100.5325,100.6575],[100.6575,100.7575],[100.7575,101.145],[101.145,101.345],[101.345,101.82]]]],
+ [[102.345,107.82,0,[[102.695,102.8575],[102.8575,102.97],[102.97,103.595],[103.7325,103.8575],[103.8575,104.1575],[104.1575,104.2325],[104.2325,104.3325],[104.3325,104.7075],[104.7075,105.02],[105.02,105.195],[105.195,105.5825],[105.5825,105.6825],[105.6825,105.7825],[105.7825,106.1575],[106.1575,106.545],[106.545,107.545]]],[107.91,110.635,16,[[108.26,108.385],[108.385,108.685],[108.685,108.9475],[108.9475,109.06],[109.06,109.335],[109.335,109.5475],[109.5475,110.36]]]],
+ [[110.885,114.135,0,[[111.11,111.61],[111.61,111.96],[112.06,112.2475],[112.2475,112.785],[112.785,113.185],[113.185,113.835]]]],
+ [[114.385,116.46,0,[[114.785,114.985],[114.985,115.185],[115.185,116.16]]],[116.55,120.475,3,[[117.0,117.325],[117.325,117.425],[117.425,117.95],[117.95,118.1625],[118.1625,118.275],[118.275,118.35],[118.35,118.7125],[118.7125,118.8125],[118.8125,119.0],[119.0,119.2375],[119.2375,120.175]]]],
+ [[120.725,124.55,0,[[121.1,121.1875],[121.1875,121.4875],[121.4875,121.975],[121.975,122.1],[122.1,122.45],[122.45,122.5875],[122.5875,122.6625],[122.6625,122.7875],[122.7875,123.1125],[123.1125,123.1875],[123.1875,123.3125],[123.3125,124.275]]],[124.64,127.615,12,[[124.99,125.1025],[125.1025,125.44],[125.44,125.7025],[125.7025,125.79],[125.79,126.115],[126.115,126.3275],[126.3275,126.4525],[126.4525,126.615],[126.615,127.34]]],[127.705,129.98,21,[[128.055,128.18],[128.18,128.48],[128.48,128.805],[128.805,129.005],[129.005,129.705]]]],
+ [[130.23,132.58,0,[[130.455,130.83],[130.905,131.0425],[131.0425,131.18],[131.18,131.4175],[131.4175,131.555],[131.555,132.28]]],[132.67,134.445,6,[[132.895,133.0325],[133.0325,133.345],[133.345,133.495],[133.495,134.145]]]],
+ [[134.695,136.82,0,[[135.145,135.3825],[135.3825,135.495],[135.495,136.52]]],[136.91,138.66,3,[[137.335,137.4475],[137.4475,137.585],[137.585,138.31]]],[138.75,142.725,6,[[139.2,139.325],[139.325,139.55],[139.55,139.7125],[139.7125,140.0],[140.0,140.25],[140.25,140.4625],[140.4625,140.825],[140.825,141.0375],[141.0375,141.1375],[141.1375,141.45],[141.45,141.55],[141.55,142.425]]]],
+ [[142.975,147.725,0,[[143.2,143.2875],[143.2875,143.4],[143.4,143.625],[143.625,143.7625],[143.7625,144.0625],[144.0625,144.475],[144.475,144.775],[144.775,144.925],[144.925,145.675],[145.775,145.925],[145.925,146.175],[146.175,146.4875],[146.4875,146.7875],[146.7875,147.45]]]],
+ [[147.975,150.775,0,[[148.375,148.5375],[148.5375,149.1125],[149.1125,149.25],[149.25,149.4875],[149.4875,149.6125],[149.6125,149.725],[149.725,150.5]]]],
+ [[151.025,152.875,0,[[151.45,151.65],[151.65,152.575]]],[152.965,154.965,2,[[153.39,153.715],[153.715,153.84],[153.84,154.665]]],[155.055,157.18,5,[[155.48,155.63],[155.63,155.78],[155.78,155.8675],[155.8675,155.93],[155.93,156.855]]]],
+ [[157.43,158.955,0,[[157.655,157.8925],[157.8925,158.655]]],[159.045,162.07,2,[[159.27,159.4075],[159.4075,159.62],[159.62,159.92],[159.92,160.0825],[160.0825,160.695],[160.8325,161.795]]],[162.16,166.21,8,[[162.36,162.4725],[162.4725,162.61],[162.61,162.785],[162.785,163.0475],[163.0475,163.385],[163.385,163.8725],[163.8725,164.435],[164.535,164.66],[164.66,164.885],[164.885,165.0725],[165.0725,165.1725],[165.1725,165.935]]]],
+ [[166.46,169.085,0,[[166.835,167.2475],[167.2475,167.535],[167.535,167.6475],[167.6475,167.86],[167.86,167.9725],[167.9725,168.035],[168.035,168.81]]],[169.175,173.9,7,[[169.55,169.7625],[169.7625,169.9375],[169.9375,170.3375],[170.3375,170.6],[170.6,170.75],[170.75,171.7],[171.7,171.85],[171.85,172.0375],[172.0375,172.2125],[172.2125,172.275],[172.275,172.5375],[172.5375,172.85],[172.85,173.625]]]],
+ [[174.15,176.65,0,[[174.6,174.9],[174.9,175.025],[175.025,175.2],[175.2,175.55],[175.55,176.35]]],[176.74,179.59,5,[[177.19,177.3775],[177.3775,177.94],[177.94,178.2275],[178.2275,178.29],[178.29,179.29]]],[179.68,182.805,10,[[180.13,180.255],[180.255,180.5425],[180.5425,180.6925],[180.6925,180.905],[180.905,181.405],[181.405,181.5175],[181.5175,181.605],[181.605,182.505]]]],
+ [[183.055,185.255,0,[[183.405,183.73],[183.73,184.0425],[184.0425,184.1175],[184.1175,184.205],[184.205,184.98]]],[185.345,190.395,5,[[185.745,186.2575],[186.2575,186.4075],[186.4075,186.695],[186.695,186.945],[186.945,187.4575],[187.4575,187.5825],[187.5825,188.0825],[188.0825,188.67],[188.8075,189.145],[189.145,189.3075],[189.3075,190.12]]]],
+ [[190.645,193.12,0,[[190.895,191.1575],[191.1575,191.5825],[191.5825,191.895],[191.895,192.1575],[192.1575,192.82]]],[193.21,196.21,5,[[193.435,193.6225],[193.6225,193.96],[193.96,194.285],[194.285,194.41],[194.41,194.785],[194.785,195.085],[195.085,195.185],[195.185,195.935]]]],
+ [[196.46,200.635,0,[[196.91,197.16],[197.21,197.335],[197.335,197.6725],[197.6725,197.885],[197.885,198.085],[198.085,198.4975],[198.4975,198.7975],[198.7975,198.935],[198.935,199.0975],[199.0975,199.26],[199.26,199.5225],[199.5225,199.685],[199.685,200.335]]]],
+ [[200.885,204.135,0,[[201.235,201.535],[201.535,201.6975],[201.6975,201.7975],[201.7975,202.4725],[202.4725,202.6225],[202.6225,202.8475],[202.8475,202.935],[202.935,203.0725],[203.0725,203.835]]],[204.225,207.025,9,[[204.6,204.675],[204.675,204.95],[204.95,205.375],[205.45,205.6875],[205.6875,206.05],[206.05,206.225],[206.225,206.75]]]],
+ [[207.275,210.825,0,[[207.525,207.75],[207.75,207.9625],[207.9625,208.0875],[208.0875,208.225],[208.225,208.55],[208.55,208.7375],[208.7375,208.825],[208.825,209.025],[209.025,209.3],[209.3,209.575],[209.575,209.7],[209.7,210.525]]]],
+ [[211.075,213.575,0,[[211.425,211.575],[211.575,211.8375],[211.8375,212.0],[212.0,212.1125],[212.1125,212.475],[212.475,213.275]]]],
+ [[213.825,216.15,0,[[214.05,214.2625],[214.2625,214.675],[214.675,214.775],[214.775,214.975],[214.975,215.875]]],[216.24,220.44,5,[[216.465,216.59],[216.59,216.89],[216.89,217.29],[217.29,217.4275],[217.4275,217.54],[217.54,218.465],[218.465,218.615],[218.615,218.8525],[218.8525,219.29],[219.29,219.4525],[219.4525,220.14]]],[220.53,223.13,16,[[220.755,221.0675],[221.0675,221.5925],[221.5925,221.8675],[221.8675,222.155],[222.155,222.83]]]],
+ [[223.38,227.53,0,[[223.73,223.8425],[223.8425,224.005],[224.005,224.455],[224.455,224.7175],[224.7175,224.8925],[224.8925,225.48],[225.58,225.73],[225.73,225.9425],[225.9425,226.2175],[226.2175,226.5425],[226.5425,227.255]]],[227.62,231.92,11,[[227.97,228.1075],[228.1075,228.4075],[228.4075,228.4825],[228.4825,228.6825],[228.6825,229.52],[229.52,229.695],[229.695,230.0325],[230.0325,230.1075],[230.1075,230.3575],[230.3575,230.5325],[230.5325,230.845],[230.845,231.645]]]],
+ [[232.17,236.595,0,[[232.52,232.645],[232.645,232.8325],[232.8325,233.195],[233.195,233.3075],[233.3075,234.0075],[234.0075,234.2325],[234.2325,234.545],[234.545,234.745],[234.745,234.97],[234.97,235.4325],[235.4325,235.6075],[235.6075,236.32]]]]
+]
+// O ficheiro de ambiente já tem um nível reduzido para plataformas que ignoram o volume da aplicação.
 function filmRoom(){
  const f=film
  if(!f||typeof Audio==='undefined')return
- if(!f.room){f.room=new Audio('terminal.mp3');f.room.loop=true;f.room.volume=.18}
- if(f.muted||!f.active)f.room.pause()
- else f.room.play().catch(()=>{})
+ if(f.muted||!f.active){f.room?.pause();return}
+ if(!f.room){f.room=new Audio('terminal.mp3');f.room.loop=true;f.room.volume=.50}
+ f.room.play().catch(()=>{})
 }
 function filmSound(){
  film.muted=!film.muted;filmSave();filmRoom()
- $('room').textContent=film.muted?'Ambiente desligado':'Ambiente ligado'
- $('room').setAttribute('aria-pressed',String(!film.muted))
+ const button=$('room')
+ button.setAttribute('aria-pressed',String(!film.muted))
+ if(film.step!==0)button.textContent=film.muted?'Ambiente desligado':'Ambiente ligado'
 }
-// Cada excerto canónico mantém a mesma velocidade. O leitor ajusta o ritmo sem gerar tudo de novo.
-function filmChunks(line){
- return line.parts&&line.en.length>105&&line.parts.map(p=>p.en).join(' ')===line.en?line.parts.map(p=>p.en):[line.en]
+// O áudio do episódio é preparado uma única vez na produção. O navegador recebe uma faixa compacta.
+const flightFile='flight.mp3'
+const flightMarks=flightTiming.map(row=>row[0][0])
+function filmClock(sec){
+ const n=Math.max(0,Math.floor(sec))
+ return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
 }
-// Só guardamos falas públicas do guião. As gravações do utilizador têm armazenamento separado.
-async function filmCache(){
- try{return await window.caches?.open('RealTalk-voz-v1-'+new URL('.',location.href).pathname)}catch{return null}
-}
-// A versão do motor, a voz e o texto impedem que se reutilize uma gravação desatualizada.
-async function filmSamples(cache,text,voice,valid){
- const key=new URL('./audio-local/kokoro-1.2.1/'+voice+'?texto='+encodeURIComponent(text),location.href).href
- try{
-  const hit=await cache?.match(key)
-  if(hit){
-   const pcm=new Int16Array(await hit.arrayBuffer())
-   if(pcm.length)return pcm
-  }
- }catch{/* Sem cache disponível, continua em memória. */}
- if(!valid())return
- // Não retomamos o contexto antes do clique. O navegador pode exigir um gesto para tocar som.
- const t=localTTS
- if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
- const buf=await getKokoro(text,voice,1)
- if(buf.sampleRate!==24000)throw Error('Frequência de áudio inesperada')
- const pcm=Int16Array.from(buf.getChannelData(0),v=>Math.round(Math.max(-1,Math.min(1,v))*32767))
- if(cache)try{await cache.put(key,new Response(pcm.buffer))}catch{/* Uma quota cheia não impede a escuta. */}
- return pcm
-}
-// Um único WAV permite pausar, procurar e mudar de velocidade sem intervalos entre ficheiros.
-function filmWave(parts,size){
- const header=new DataView(new ArrayBuffer(44))
- const label=(at,s)=>Array.from(s,(c,i)=>header.setUint8(at+i,c.charCodeAt(0)))
- // Cabeçalho PCM mono, 24 kHz, amostras de 16 bits em little endian.
- label(0,'RIFF');header.setUint32(4,36+size*2,true);label(8,'WAVEfmt ')
- header.setUint32(16,16,true);header.setUint16(20,1,true);header.setUint16(22,1,true)
- header.setUint32(24,24000,true);header.setUint32(28,48000,true)
- header.setUint16(32,2,true);header.setUint16(34,16,true)
- label(36,'data');header.setUint32(40,size*2,true)
- return new Blob([header,...parts],{type:'audio/wav'})
-}
-// A faixa pertence ao episódio aberto. Libertá-la também cancela a preparação que lhe deu origem.
+// Cada saída invalida a transferência anterior, os eventos pendentes e a animação do texto.
 function filmRelease(f){
- f.preparing=null
+ f.preparing?.abort();f.preparing=null
  if(f.track){
   f.track.onended=f.track.ontimeupdate=f.track.onerror=null
   f.track.pause();URL.revokeObjectURL(f.track.src);f.track=null
  }
 }
-function filmMode(f){return f.device||db.engine==='device'?'device':db.cast.join('/')}
+function filmMode(f){return f.forceTrack?'episode':f.device||db.engine==='device'?'device':'episode'}
 function filmReady(f){
  return f.mode===filmMode(f)&&(f.mode==='device'?!!(synth&&window.SpeechSynthesisUtterance&&voices.length):!!f.track)
 }
-// Mantém a indicação de progresso separada da posição do leitor e anuncia a mudança de estado.
+// Os controlos só ficam disponíveis depois de a narração estar no dispositivo.
 function filmLoading(){
  const f=film
  if(!f||f.step!==0||!$('audioState'))return
  const ready=filmReady(f),native=f.mode==='device',failed=!!f.loadError
- const pct=localTTS.state==='loading'?localTTS.progress:''
  $('roll').disabled=!ready
+ $('seekTime').disabled=!ready
  $('audioProgress').hidden=ready||failed||native
+ $('audioProgress').max=100
  $('audioProgress').value=f.prepared||0
- $('audioState').textContent=ready?(native?'Vozes do dispositivo disponíveis':'Áudio pronto') :
-  failed?'Não foi possível preparar o áudio. Verifica a ligação e tenta novamente.':
+ $('audioState').textContent=ready?(native?'Vozes do dispositivo':'Áudio pronto') :
+  failed?'Não foi possível carregar o episódio. Verifica a ligação.':
   native?'A aguardar uma voz inglesa do dispositivo…':
-  localTTS.state==='loading'?'A transferir o Kokoro… '+pct:
-  'A preparar as vozes · '+(f.prepared||0)+' de '+flight.lines.length+' passagens'
+  'A carregar a narração · '+(f.prepared||0)+'%'
  $('audioState').classList.toggle('ready',ready)
  $('retryAudio').hidden=!failed
- $('quickVoice').hidden=db.engine!=='kokoro'||(!native&&!voices.length)
- $('quickVoice').textContent=native?'Voltar ao Kokoro':'Usar vozes do dispositivo'
+ $('quickVoice').hidden=!(failed&&voices.length||native)
+ $('quickVoice').textContent=native?'Usar narração do episódio':'Usar vozes do dispositivo'
  document.querySelectorAll('[data-listen]').forEach(b=>b.disabled=!ready)
 }
-// A voz alternativa mantém a preferência geral intacta.
+// A alternativa local só afeta este episódio.
 function filmQuick(){
  const f=film
- filmPause();f.device=!f.device;filmPrepare()
+ filmPause();f.device=f.mode!=='device';f.forceTrack=!f.device;filmPrepare()
 }
-// Gera só uma fala de cada vez. Uma mudança de voz ou saída invalida a tarefa anterior.
+// A barra de progresso mede os bytes recebidos. A cache da aplicação permite reutilizar a faixa.
 async function filmPrepare(retry=false){
  const f=film
  if(!f||f.step!==0)return
  const mode=filmMode(f)
  if(!retry&&mode===f.mode&&(f.preparing||f.track||f.loadError||mode==='device')){filmLoading();return}
- filmRelease(f);f.mode=mode;f.prepared=0;f.loadError=false
- if(localTTS.state==='failed'&&mode!=='device')localTTS.state='idle'
+ filmRelease(f);f.mode=mode;f.prepared=0;f.loadError=false;f.resumeAt=null
  filmLoading()
  if(mode==='device')return
- const token=f.preparing={}
- const valid=()=>film===f&&f.preparing===token&&filmMode(f)===mode
+ if(typeof fetch!=='function'||typeof AbortController==='undefined'){f.loadError=true;filmLoading();return}
+ const task=f.preparing=new AbortController()
+ const valid=()=>film===f&&f.preparing===task
+ const timeout=setTimeout(()=>task.abort(),45000)
  try{
-  const cache=await filmCache(),parts=[],marks=[]
-  let size=0
-  // Os marcadores seguem a duração real da voz de cada personagem, incluindo as pausas.
-  for(const [k,line] of flight.lines.entries()){
-   marks.push(size/24000)
-   for(const text of filmChunks(line)){
-    if(!valid())return
-    const pcm=await filmSamples(cache,text,storyVoice(line.who),valid)
-    if(!valid())return
-    parts.push(pcm);size+=pcm.length
+  const response=await fetch(flightFile,{signal:task.signal,cache:retry?'reload':'default'})
+  if(!response.ok)throw Error('Faixa indisponível')
+  const total=Number(response.headers.get('Content-Length'))||1421660
+  const stream=response.body?.getReader(),pieces=[]
+  let received=0
+  if(stream){
+   while(valid()){
+    const {value,done}=await stream.read()
+    if(done)break
+    pieces.push(value);received+=value.byteLength
+    const pct=Math.min(99,Math.floor(received*100/total))
+    if(valid()&&pct!==f.prepared){f.prepared=pct;filmLoading()}
    }
-   const gap=new Int16Array(line.who===0?9600:5880)
-   parts.push(gap);size+=gap.length
-   f.prepared=k+1;filmLoading()
-  }
-  // Só ativamos o leitor quando todos os excertos estão disponíveis localmente.
+  }else pieces.push(await response.blob())
+  if(!valid())return
+  const clip=new Blob(pieces,{type:'audio/mpeg'})
+  if(!clip.size)throw Error('Faixa vazia')
   const a=f.track=new Audio()
-  f.marks=marks;f.resumeAt=null
+  f.marks=flightMarks;f.prepared=100
   a.preload='auto'
   a.onerror=()=>{if(film===f&&f.track===a){filmPause();filmRelease(f);f.loadError=true;filmLoading()}}
-  a.src=URL.createObjectURL(filmWave(parts,size))
+  a.src=URL.createObjectURL(clip)
  }catch{
   if(valid()){filmRelease(f);f.loadError=true}
  }finally{
-  if(f.preparing===token){
-   f.preparing=null
-   if(film===f&&f.step===0&&filmMode(f)!==mode)filmPrepare()
-  }
+  clearTimeout(timeout)
+  if(f.preparing===task)f.preparing=null
   if(film===f)filmLoading()
  }
 }
-// A hora do próprio leitor controla o destaque, mesmo em segundo plano ou a outra velocidade.
+// Seleciona o último marcador anterior à posição atual do leitor.
+function filmIndex(marks,sec){
+ let k=0
+ while(k+1<marks.length&&marks[k+1]<=sec)k++
+ return k
+}
+// Atualiza apenas os elementos que mudaram desde a última amostra de som.
+function filmMark(f,k,j,w){
+ const phrase=j<0?null:$('phrase'+k+'-'+j),word=w<0?null:$('w'+k+'-'+w)
+ if(f.lineEl===phrase&&f.wordEl===word)return
+ f.lineEl?.classList.toggle('lit',false);f.wordEl?.classList.toggle('spoken',false)
+ f.lineEl=phrase;f.wordEl=word
+ phrase?.classList.toggle('lit',true);word?.classList.toggle('spoken',true)
+ filmFollow(k)
+}
+function filmPosition(f,sec){
+ const k=filmIndex(flightMarks,sec)
+ if(k!==f.at){f.at=k;filmSave();filmNow(flight.lines[k],k)}
+ const segment=flightTiming[k]
+ let j=0
+ while(j+1<segment.length&&segment[j+1][0]<=sec)j++
+ const [,end,offset,words]=segment[j]
+ const word=words.findIndex(([a,b])=>sec>=a&&sec<b)
+ filmMark(f,k,j,word<0||sec>end?-1:word+offset)
+ filmMeter(sec)
+}
+// O relógio e a barra usam o mesmo tempo da gravação, mesmo com velocidade alterada.
+function filmMeter(sec){
+ const slider=$('seekTime')
+ if(!slider)return
+ slider.max=flightLength;slider.value=sec
+ const time=filmClock(sec)
+ if($('elapsed').textContent!==time)$('elapsed').textContent=time
+ slider.setAttribute('aria-valuetext',time)
+}
+function filmScrub(el){
+ const f=film,sec=Number(el.value)
+ if(!f||!filmReady(f))return
+ if(!f.track){filmSeek(filmIndex(flightMarks,sec));return}
+ if(f.finished){f.finished=false;filmNow(flight.lines[f.at],f.at)}
+ f.track.currentTime=sec;f.resumeAt=f.active?null:sec
+ filmPosition(f,sec)
+}
+// Lê o relógio do áudio a cada imagem para acompanhar palavras curtas. Em segundo plano usa timeupdate.
 function filmStartTrack(f,start,valid){
  const a=f.track
  a.currentTime=f.resumeAt??f.marks[start]
  f.resumeAt=null;a.playbackRate=db.rate
- a.ontimeupdate=()=>{
-  if(!valid())return
-  let k=0
-  while(k+1<f.marks.length&&f.marks[k+1]<=a.currentTime)k++
-  if(k!==f.at){f.at=k;filmSave();filmNow(flight.lines[k],k)}
- }
+ const tick=()=>{if(valid())filmPosition(f,a.currentTime)}
+ const frame=()=>{if(!valid())return;tick();f.frame=requestAnimationFrame(frame)}
+ a.ontimeupdate=tick
  a.onended=()=>{
   if(!valid())return
   filmPause();f.heard=true;f.finished=true;f.at=0;f.resumeAt=null;filmSave();filmDraw()
  }
  filmSave();filmNow(flight.lines[start],start)
+ if(typeof requestAnimationFrame==='function')frame()
  a.play().catch(()=>{if(valid()){filmPause();notify('Toca em Ouvir para retomar o áudio.')}})
 }
-// A velocidade aplica-se de imediato à faixa pronta, sem alterar a altura da voz.
 function filmRate(){
  if(film?.track)film.track.playbackRate=db.rate
 }
+// Reutiliza a mesma voz e os mesmos marcadores na interpretação e na repetição.
+function filmExcerpt(start,end,done,fail){
+ const ticket=epoch
+ const a=player=new Audio(film?.track?.src||flightFile)
+ a.playbackRate=db.rate
+ let complete=false
+ function finish(callback){
+  if(complete||ticket!==epoch)return
+  complete=true;clearTimeout(voiceTimeout);a.pause();a.onended=a.onerror=null
+  if(player===a)player=null
+  callback()
+ }
+ // Pára no limite real do excerto mesmo com mudança de velocidade ou atraso no carregamento.
+ function check(){
+  if(complete||epoch!==ticket)return
+  const left=(end-a.currentTime)/a.playbackRate
+  if(left<=.008||a.ended)finish(done)
+  else voiceTimeout=setTimeout(check,Math.min(120,Math.max(8,left*1000)))
+ }
+ a.onended=()=>finish(done);a.onerror=()=>finish(fail)
+ a.currentTime=start
+ a.play().then(check,()=>finish(fail))
+}
 // A voz do dispositivo serve de alternativa quando o Kokoro ainda não está disponível.
-function filmSpeak(line,done,fail,peek){
+function filmSpeak(line,done,fail){
  const ticket=epoch,voice=line.who
  let settled=false
  const end=()=>{if(settled||ticket!==epoch)return;settled=true;clearTimeout(voiceTimeout);utterance=null;done()}
@@ -366,10 +438,24 @@ function filmSpeak(line,done,fail,peek){
    const v=voice===1?chosen(1):voice===2?chosen(0):voices[voice===0?2:3]||chosen(voice===0?1:0)
    if(v)u.voice=v
    u.lang=v?.lang||'en-GB';u.rate=db.rate;u.pitch=[.89,.97,1.08,1.01][voice]
+   // No modo nativo, usa as fronteiras de palavras emitidas pelo sistema operativo.
+   if(film?.step===0)u.onboundary=ev=>{
+    if(ticket!==epoch||!film?.active||ev.name!=='word')return
+    const n=terms(line.en.slice(0,ev.charIndex)).length
+    const group=flightTiming[film.at],j=filmIndex(group.map(row=>row[2]),n)
+    filmMark(film,film.at,j,n)
+    filmMeter(group[j][3][n-group[j][2]]?.[0]??group[j][0])
+   }
    u.onend=end;u.onerror=error;voiceTimeout=setTimeout(error,45000);synth.resume();synth.speak(u)
   }catch{error()}
  }
- if(film?.device||db.engine!=='kokoro'||localTTS.state==='failed'){native();return}
+ // O diálogo original já está gravado. Apenas as respostas livres precisam de síntese.
+ const row=flight.lines.findIndex(x=>x.en===line.en&&x.who===voice)
+ if((film?filmMode(film)!=='device':db.engine==='kokoro')&&row>=0&&typeof Audio!=='undefined'){
+  const group=flightTiming[row]
+  filmExcerpt(group[0][0],group[group.length-1][1],end,native);return
+ }
+ if(film?.device||db.engine!=='kokoro'||localTTS.state==='failed'||(voices.length&&row<0)){native();return}
  // Prepara a voz da fala seguinte durante o parágrafo atual para reduzir os intervalos.
  ;(async()=>{
   try{
@@ -377,24 +463,12 @@ function filmSpeak(line,done,fail,peek){
    if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
    if(t.context.state!=='running')await t.context.resume()
    if(ticket!==epoch)return
-   const chunks=filmChunks(line)
-   // Enquanto se ouve uma frase, prepara a próxima. Uma mudança de página cancela a cadeia.
-   async function playChunk(i){
-    const buf=await getKokoro(chunks[i],storyVoice(voice),db.rate)
-    if(ticket!==epoch||settled)return
-    const source=t.source=t.context.createBufferSource()
-    source.buffer=buf;source.connect(t.context.destination)
-    source.onended=()=>{
-     source.disconnect();if(t.source===source)t.source=null
-     if(ticket!==epoch)return
-     if(i+1<chunks.length)playChunk(i+1).catch(error)
-     else end()
-    }
-    source.start()
-    if(i+1<chunks.length)getKokoro(chunks[i+1],storyVoice(voice),db.rate).catch(()=>{})
-    else if(peek)getKokoro(filmChunks(peek)[0],storyVoice(peek.who),db.rate).catch(()=>{})
-   }
-   await playChunk(0)
+   const buf=await getKokoro(line.en,storyVoice(voice),db.rate)
+   if(ticket!==epoch||settled)return
+   const source=t.source=t.context.createBufferSource()
+   source.buffer=buf;source.connect(t.context.destination)
+   source.onended=()=>{source.disconnect();if(t.source===source)t.source=null;end()}
+   source.start()
   }catch{if(ticket===epoch){if(localTTS.state!=='failed')failKokoro();native()}}
  })()
 }
@@ -468,7 +542,7 @@ function filmPlay(start){
    }
    if(answer.text){filmSpeak({who:1,en:answer.text},advance,failed);return}
   }
-  filmSpeak(line,advance,failed,flight.lines[k+1])
+  filmSpeak(line,advance,failed)
  }
  next()
 }
@@ -522,11 +596,15 @@ function filmRetry(i){
 function filmNow(l,k){
  const f=film
  if(!$('roll'))return
- $('roll').innerHTML=f.active?ic('stop')+' Pausa':ic('play')+(f.finished?' Ouvir de novo':k?' Continuar':' Ouvir história')
+ $('roll').innerHTML=f.active?ic('pause')+' Pausa':ic('play')+(f.finished?' Ouvir de novo':k?' Continuar':' Ouvir história')
  const reply=f.step===3&&!f.original&&l.cue!==null?f.answers[l.cue]:null
  $('sceneState').textContent=f.finished?'Fim do episódio':(reply?'A tua versão':flight.actors[l.who])+' · '+(k+1)+' / '+flight.lines.length
  $('sceneTitle').textContent=flight.chapters[l.chapter]
- $('filmProgress').value=f.finished?flight.lines.length:k+1
+ if(f.step===0){
+  $('sceneNumber').textContent='Cena 0'+(l.chapter+1)+' de 03'
+  filmMeter(f.finished?flightLength:f.resumeAt??flightMarks[k])
+  filmMark(f,k,f.finished?-1:0,-1)
+ }else $('filmProgress').value=f.finished?flight.lines.length:k+1
  $('subtitle').innerHTML=f.step!==0&&f.captions?`<p lang="en">${safe(reply?.text||l.en)}</p>${f.showPT&&!reply?'<p class="muted">'+l.pt+'</p>':''}`:'' 
  $('subtitle').hidden=f.step===0||!f.captions
  document.querySelectorAll('[data-chapter]').forEach((el,i)=>el.setAttribute('aria-current',String(i===l.chapter)))
@@ -559,41 +637,92 @@ function filmWord(k,n){
   },{once:true})
  }
 }
-// Mostra um texto seguido, com os diálogos identificados e sem repetir os controlos do leitor.
+// O leitor junta a posição, a velocidade e a apresentação do texto no mesmo painel.
+function readingDesk(f,done){
+ const control=(name,label,body)=>`<button class="turnPage" aria-label="${label}" onclick="filmSeek(film.at${name})">${body}</button>`
+ const steps=flightParts.map((label,i)=>`<button aria-pressed="${i===0}" ${i>1&&!done?'disabled':''} onclick="filmStep(${i})"><span>0${i+1}</span> ${label}</button>`).join('')
+ const chapters=flight.chapters.map((title,i)=>`<button class="chapter" data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span><b>${title}</b><small>${filmClock(flightTiming[flight.starts[i]][0][0])}</small></button>`).join('')
+ return `<section class="filmShell listen">
+ <div class="episodeLine"><button class="backHome" aria-label="Início" onclick="go('home')">${ic('back')}</button><div><h1 lang="en">The Last Flight Home</h1>
+ <small>Episódio 01 · Ficção · Heathrow</small></div>
+ <div class="filmSteps">${steps}</div></div>
+ <div class="readingLayout">
+ <section class="readerCard">
+ <div class="filmControls transport">
+ <div class="row headingLine"><div><span class="overline" id="sceneNumber"></span><h2 id="sceneTitle"></h2></div>
+ <button class="sceneMenu" onclick="$('chaptersBox').scrollIntoView({block:'center'})">${ic('book')} Cenas</button>
+ <small id="sceneState" role="status"></small></div>
+ <div class="timeline"><time id="elapsed">0:00</time><input type="range" min="0" max="100" step="0.05" value="0" id="seekTime" aria-label="Posição no episódio" oninput="filmScrub(this)" disabled><time id="duration">${filmClock(flightLength)}</time></div>
+ <div class="deck"><div class="move">${control('-1','Parágrafo anterior',ic('back'))}
+ <button class="primary" id="roll" disabled onclick="filmRoll()"></button>
+ ${control('+1','Parágrafo seguinte',ic('back'))}</div>
+ <button class="begin" aria-label="Do início" title="Do início" onclick="filmSeek(0)">↺</button>
+ <select aria-label="Velocidade do áudio" onchange="db.rate=Number(this.value);filmRate();persist()">${[.75,1,1.25].map(x=>`<option value="${x}" ${x===db.rate?'selected':''}>${String(x).replace('.',',')}×</option>`).join('')}</select>
+ <button class="ambience" id="room" aria-pressed="${!f.muted}" onclick="filmSound()" title="Som ambiente">${ic('speaker')}<span>Ambiente</span></button></div>
+ <div class="loadLine"><progress id="audioProgress" value="0" max="36" aria-label="Preparação do áudio"></progress><small id="audioState" role="status"></small>
+ <button class="source" id="retryAudio" hidden onclick="filmPrepare(true)">Tentar de novo</button><button class="source" id="quickVoice" hidden onclick="filmQuick()"></button></div>
+ <div id="subtitle" hidden></div></div>
+ <div class="readTools">
+ <button id="subBtn" aria-pressed="${!f.hideText}" onclick="filmCaptions()">${f.hideText?'Mostrar texto':'Ocultar texto'}</button>
+ <button id="ptBtn" aria-pressed="${!!f.showPT}" onclick="filmCaptions(true)">${f.showPT?'Ocultar PT':'Tradução PT'}</button>
+ <button id="followBtn" title="Acompanhar a leitura" aria-label="Seguir áudio" aria-pressed="${!f.free}" onclick="filmSync()">${ic('head')}<span>Seguir áudio</span></button>
+ <span class="typeSize"><button aria-label="Diminuir texto" onclick="filmSize(-1)">A−</button><button aria-label="Aumentar texto" onclick="filmSize(1)">A+</button></span></div>
+ <div id="readerPanel" ${f.hideText?'hidden':''}>
+ <div id="reading" role="region" aria-label="Texto da história" tabindex="0" style="--size:${db.fontSize||21}px">${flightText()}</div></div></section>
+ <aside class="sections">
+ <div id="chaptersBox"><div class="jacket"><div><span>THE LAST</span><strong>Flight Home</strong></div></div>
+ <div class="chapterList"><div class="row"><strong>Cenas</strong><small>O último voo para casa</small></div>${chapters}</div></div>
+ <button class="primary join" onclick="filmStep(1)">${ic('mic')} Entrar no papel de Tom</button>
+ <div class="readHelp">${ic('book')}<small>Toca numa palavra para veres o significado e guardá-la no caderno. Usa <b>PT</b> para traduzir uma frase.</small></div>
+ </aside></div></section>`
+}
+// Os botões de tradução e de reprodução mantêm o lugar, sem fazer saltar o texto.
 function flightText(){
  return flight.lines.map((l,k)=>{
   let w=0
   const parts=l.parts.map((p,j)=>{
-   const words=p.en.replace(wordPattern,word=>`<button class="word" onclick="filmWord(${k},${w++})">${word}</button>`)
-   return `<span lang="en">${words}</span> <button class="miniPT" aria-pressed="${film.showPT}" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button><span class="filmPT" id="tr${k}-${j}" ${film.showPT?'':'hidden'}>${p.pt}</span>`
+   const words=p.en.replace(wordPattern,word=>`<button class="word" id="w${k}-${w}" onclick="filmWord(${k},${w++})">${word}</button>`)
+   return `<span lang="en" id="phrase${k}-${j}" class="phrase">${words}</span><button class="miniPT" aria-pressed="${!!film.showPT}" aria-label="Traduzir frase ${j+1} do parágrafo ${k+1}" onclick="filmTranslate(${k},${j},this)">PT</button><span class="filmPT" id="tr${k}-${j}" ${film.showPT?'':'hidden'}>${p.pt}</span>`
   }).join(' ')
-  const name=l.who?`<strong class="who">${flight.actors[l.who]}</strong> `:''
-  return `${flight.starts.includes(k)?'<h3>'+flight.chapters[l.chapter]+'</h3>':''}<article data-paragraph="${k}" id="reading${k}"><p>${name}${parts}</p>
-  <div class="actions readActions"><button class="source" data-listen onclick="filmSeek(${k},true)" aria-label="Ouvir a partir do parágrafo ${k+1}">${ic('play')} Ouvir daqui</button><button class="source" aria-label="Traduzir parágrafo ${k+1}" onclick="filmTranslate(${k},-1,this)">Traduzir parágrafo</button></div></article>`
+  const header=flight.starts.includes(k)&&k>0?`<h3>${flight.chapters[l.chapter]}</h3>`:''
+  const actor=l.who?`<span class="actor who${l.who}">${flight.actors[l.who]}</span>`:''
+  return `${header}<article data-paragraph="${k}" id="reading${k}"><button class="fromHere" data-listen onclick="filmSeek(${k},true)" title="Ouvir daqui" aria-label="Ouvir a partir do parágrafo ${k+1}">${ic('play')}</button>
+  <div>${actor}<p>${parts}</p></div>
+  <button class="wholePT" title="Traduzir parágrafo" aria-pressed="${!!film.showPT}" aria-label="Traduzir parágrafo ${k+1}" onclick="filmTranslate(${k},-1,this)">${ic('translate')}</button></article>`
  }).join('')
 }
-// Não desloca a página inteira. Acompanha apenas o texto dentro da área de leitura.
+// Ajustar o tamanho ou consultar uma frase não obriga a gerar novamente o áudio.
+function filmSize(change){
+ db.fontSize=Math.max(16,Math.min(30,(db.fontSize||21)+change*2));persist()
+ $('reading').style.setProperty('--size',db.fontSize+'px');filmFollow(film.at)
+}
+function filmSync(){
+ film.free=!film.free;$('followBtn').setAttribute('aria-pressed',String(!film.free))
+ if(!film.free){if(film.hideText)filmReadToggle(false);filmFollow(film.at)}
+}
+// Move apenas a área de leitura. As barras de comando ficam no mesmo lugar.
 function filmFollow(k){
- const box=$('reading'),p=$('reading'+k)
- if(!box||!p||box.hidden||!box.clientHeight)return
- const top=p.offsetTop,space=box.clientHeight
- if(top<box.scrollTop+12||top+p.offsetHeight>box.scrollTop+space-28){
+ const box=$('reading'),p=film.wordEl||film.lineEl||$('reading'+k)
+ if(film.free||film.hideText||!box?.clientHeight||!p)return
+ const top=p.getBoundingClientRect().top-box.getBoundingClientRect().top,space=box.clientHeight
+ if(top<15||top+Math.min(p.offsetHeight,55)>space-38){
   const smooth=film.active&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  box.scrollTo({top:Math.max(0,top-space*.20),behavior:smooth?'smooth':'instant'})
+  box.scrollTo({top:Math.max(0,box.scrollTop+top-space*.27),behavior:smooth?'smooth':'instant'})
  }
 }
-// A tradução integral não altera a preferência dos restantes exercícios.
+// Mantém o texto, a tradução integral e as traduções pontuais independentes da vista global.
 function filmReadToggle(pt){
  const f=film
  if(pt){
   f.showPT=!f.showPT;f.hideText=false
   document.querySelectorAll('#reading .filmPT').forEach(el=>el.hidden=!f.showPT)
-  document.querySelectorAll('#reading .miniPT').forEach(el=>el.setAttribute('aria-pressed',String(f.showPT)))
-  document.querySelectorAll('#reading .readActions button:last-child').forEach(el=>el.textContent=f.showPT?'Ocultar parágrafo em PT':'Traduzir parágrafo')
+  document.querySelectorAll('#reading .miniPT,#reading .wholePT').forEach(el=>el.setAttribute('aria-pressed',String(f.showPT)))
  }else f.hideText=!f.hideText
  $('readerPanel').hidden=!!f.hideText
  $('subBtn').textContent=f.hideText?'Mostrar texto':'Ocultar texto'
  $('ptBtn').textContent=f.showPT?'Ocultar PT':'Tradução PT'
+ $('subBtn').setAttribute('aria-pressed',String(!f.hideText))
+ $('ptBtn').setAttribute('aria-pressed',String(!!f.showPT))
  if(!f.hideText)filmFollow(f.at)
 }
 function filmTranslate(k,j,b){
@@ -602,8 +731,10 @@ function filmTranslate(k,j,b){
  else{
   const show=spans.some(el=>el.hidden)
   $('reading'+k).querySelectorAll('.miniPT').forEach(btn=>btn.setAttribute('aria-pressed',String(show)))
-  spans.forEach(el=>el.hidden=!show);b.textContent=show?'Ocultar parágrafo em PT':'Traduzir parágrafo'
+  spans.forEach(el=>el.hidden=!show)
  }
+ $('reading'+k).querySelector('.wholePT').setAttribute('aria-pressed',String(spans.every(el=>!el.hidden)))
+ if(film.active)filmFollow(film.at)
 }
 // O painel de reprodução é comum à história, à preparação do papel e à versão final.
 function filmPlayer(f){
@@ -622,12 +753,7 @@ function filmPlayer(f){
  <div class="actions filmOptions"><button id="subBtn" onclick="filmCaptions()">${!f.step?(f.hideText?'Mostrar texto':'Ocultar texto'):f.captions?'Ocultar legendas':'Legendas EN'}</button>
  <button id="ptBtn" onclick="filmCaptions(true)">${(!f.step||f.captions)&&f.showPT?'Ocultar PT':'Tradução PT'}</button>
  <button id="room" aria-pressed="${!f.muted}" onclick="filmSound()">Ambiente ${f.muted?'desligado':'ligado'}</button></div>
- ${f.step===0?`<div class="audioLoad">
- <progress id="audioProgress" value="0" max="${flight.lines.length}" aria-label="Preparação do áudio"></progress>
- <div class="row flex"><small id="audioState" role="status"></small><button class="source" id="retryAudio" hidden onclick="filmPrepare(true)">Tentar de novo</button>
- <button class="source" id="quickVoice" hidden onclick="filmQuick()"></button></div></div>`:
- f.device?'<small>Vozes do dispositivo neste episódio</small>':'<small class="engineStatus">'+compactStatus()+'</small>'}
- ${f.finished||(!act&&!replay&&f.heard)?'<button class="primary" onclick="filmStep(1)">Interpretar o Tom</button>':''}
+ <small>As falas do episódio usam as vozes originais. A tua gravação fica neste dispositivo.</small>
  </section>`
 }
 function filmVersion(original){
@@ -671,15 +797,19 @@ function filmDraw(){
  const f=film
  const done=f.answers.filter(Boolean).length
  const blocked=f.rec||f.busy?'disabled':''
+ // A primeira etapa privilegia a leitura. A representação mantém os controlos de gravação.
+ if(f.step===0){
+  main.innerHTML=readingDesk(f,done)
+  filmNow(flight.lines[f.at],f.at)
+  filmPrepare()
+  return
+ }
  main.innerHTML=`<section class="filmShell">
  ${back('Início',"go('home')")}
  <div class="filmMast"><span class="reelTag">Episódio 01 · Ficção · Heathrow</span><h1 lang="en">The Last Flight Home</h1><p>O último voo para casa</p></div>
  <div class="filmSteps">${flightParts.map((name,i)=>`<button aria-pressed="${i===f.step}" ${i>1&&!done&&i!==f.step?'disabled':blocked} onclick="filmStep(${i})"><span>0${i+1}</span> ${name}</button>`).join('')}</div>
  ${f.step===2?filmReview(f):`<div class="filmLayout"><div class="stack">
  ${f.waiting?filmPrompt(f):filmPlayer(f)}
- ${f.step===0?`<section class="panel scriptText" id="readerPanel" ${f.hideText?'hidden':''}>
- <small>Toca numa palavra para veres a tradução ou em PT para traduzires a frase.</small>
- <div id="reading" role="region" aria-label="Texto da história" tabindex="0">${flightText()}</div></section>`:''}
  </div><aside class="stack filmSide">
  ${f.step===1?`<div class="panel stack"><h3>O teu papel</h3><p>Vais voltar para casa depois de uma semana em Londres. A Sarah, a tua mulher, está à tua espera.</p><small>${done} de 8 falas guardadas</small><button class="source" onclick="filmSeek(cues.find(c=>c.k>=film.at)?.k??cues[0].k)">Ir à próxima fala</button>${done?'<button class="border" onclick="filmStep(2)">Rever até aqui</button>':''}</div>`:`<div class="panel stack"><span class="label">Cenas · ≈ 4 min</span>${flight.chapters.map((title,i)=>`<button data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span>${title}</button>`).join('')}</div>`}
  ${f.step===0?'<button class="border" onclick="filmStep(1)">Entrar no papel de Tom</button>':''}
@@ -687,7 +817,6 @@ function filmDraw(){
  </section>`
  if(f.step!==2&&!f.waiting){
   filmNow(filmLine(f.at),f.at)
-  if(f.step===0)filmPrepare()
   if(f.step===1&&!f.active)$('roll').innerHTML=ic('play')+(f.at?' Continuar a cena':' Começar a cena')
  }
 }

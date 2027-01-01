@@ -43,6 +43,17 @@ function voiceError(){
  else if(modal.open&&modal.querySelector('.engineStatus'))modal.querySelector('.engineStatus').textContent=explanation
  else notify(explanation)
 }
+// Carrega os clipes de recurso uma vez, sem atrasar o arranque do episódio.
+let oldAudio
+function fallbackAudio(){
+ if(typeof audiosRealTalk!=='undefined')return Promise.resolve()
+ if(!oldAudio)oldAudio=new Promise((resolve,reject)=>{
+  const el=document.createElement('script')
+  el.src='audios.js';el.onload=resolve;el.onerror=()=>{oldAudio=null;reject()}
+  document.head.appendChild(el)
+ })
+ return oldAudio
+}
 // Os ficheiros anteriores só são usados se não for possível ler a fala original.
 function speakRows(rows,first,button,key,all=false,clipId=null){
  const active=playing===key
@@ -61,12 +72,16 @@ function speakRows(rows,first,button,key,all=false,clipId=null){
  if(pos+1<rows.length)setTimeout(()=>playAt(pos+1),215)
  else stopAudio()
  }
- function fallback(){
+ async function fallback(){
  if(epoch!==ticket||settled)return
  clearTimeout(voiceTimeout)
  if(utterance){utterance.onend=utterance.onerror=null;utterance=null;synth.cancel()}
  if(!clipId){voiceError();return}
  // Usa a gravação local correspondente quando o sintetizador não está disponível.
+ if(typeof audiosRealTalk==='undefined'){
+  try{await fallbackAudio()}catch{if(epoch===ticket)voiceError();return}
+  if(epoch!==ticket||settled)return
+ }
  player=new Audio(audiosRealTalk[clipId+'-'+k])
  player.playbackRate=db.rate;player.onended=advance
  player.play().catch(()=>{if(epoch===ticket)voiceError()})

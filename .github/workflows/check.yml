@@ -1,0 +1,30 @@
+# Testa a aplicação que vai ser publicada com janelas de telefone, tablet e computador.
+name: Verificar o leitor
+on:
+  push:
+    branches: [audio-episodio-01]
+    paths: ['check.py', 'episode.js', 'style.css', '.github/workflows/check.yml']
+permissions:
+  contents: read
+jobs:
+  leitura:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preparar o teste
+        run: |
+          python -m pip install playwright
+          mkdir pro
+      - name: Verificar áudio, sincronização e interface
+        run: |
+          python -m http.server 8153 -b 127.0.0.1 &
+          python -u check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: leitor
+          retention-days: 1
+          path: pro/*.png

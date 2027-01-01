@@ -62,3 +62,27 @@ with sync_playwright() as pl:
    p.wait_for_selector('#reading0 .spoken')
   p.close()
  b.close()
+
+# Verifica também a versão pública num perfil novo. A medição inclui navegação e transferência.
+with sync_playwright() as pl:
+ b=pl.chromium.launch(executable_path='/usr/bin/google-chrome')
+ p=b.new_page(viewport={'width':390,'height':844})
+ p.set_default_timeout(20000)
+ requests=[]
+ p.on('request',lambda r:requests.append(r.url))
+ start=time.monotonic()
+ p.goto('https://pilot-xls.github.io/RealTalk/#the-last-flight-home')
+ p.wait_for_selector('#roll:enabled')
+ print('Pages ready',round(time.monotonic()-start,2))
+ assert p.evaluate('film.track.duration>235 && film.track.duration<238 && film.muted')
+ assert any(x.endswith('/flight.mp3') for x in requests)
+ assert not any('voice-worker.js' in x or 'huggingface.co' in x for x in requests)
+ p.click('#roll')
+ p.wait_for_selector('.lit .spoken')
+ p.screenshot(path='pro/pages.png')
+ p.click('#w0-3')
+ assert 'chuvosa' in p.inner_text('#translationOne')
+ p.get_by_role('button',name='Fechar',exact=True).click()
+ p.wait_for_selector('#phrase0-1.lit .spoken')
+ print('Pages sincronização, áudio e tradução verificados')
+ b.close()

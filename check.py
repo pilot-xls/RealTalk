@@ -32,8 +32,10 @@ with sync_playwright() as pl:
    saved=p.evaluate('film.track.currentTime')
    assert p.evaluate('film.track.paused')
    p.get_by_role('button',name='Fechar',exact=True).click()
-   p.wait_for_selector('.spoken')
-   assert p.evaluate('!film.track.paused && film.track.currentTime')>=saved
+   p.wait_for_function('!film.track.paused && film.active && film.track.currentTime > '+str(saved))
+   resumed=p.evaluate('film.track.currentTime')
+   print('Pausa e retoma', saved, resumed)
+   assert saved<resumed<saved+1
    p.click('#room')
    assert p.evaluate('film.room && film.room.volume<=0.5')
    p.click('[data-chapter="1"]')

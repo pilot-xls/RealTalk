@@ -189,7 +189,7 @@ function filmPause(){
  const f=film
  if(!f)return
  // A pausa conserva o segundo exato. A preparação só é cancelada ao sair ou mudar de motor.
- if(f.track&&!f.track.paused){f.resumeAt=f.track.currentTime;f.track.pause()}
+ if(f.track&&!f.track.paused){f.track.pause();f.resumeAt=f.track.currentTime}
  if(f.frame){cancelAnimationFrame(f.frame);f.frame=null}
  f.serial++;f.active=false;clearTimeout(f.timer);f.room?.pause()
  if(f.take){f.take.onended=null;f.take.pause();f.take=null}
@@ -387,7 +387,8 @@ function filmScrub(el){
 // Lê o relógio do áudio a cada imagem para acompanhar palavras curtas. Em segundo plano usa timeupdate.
 function filmStartTrack(f,start,valid){
  const a=f.track
- a.currentTime=f.resumeAt??f.marks[start]
+ const target=f.resumeAt??f.marks[start]
+ if(Math.abs(a.currentTime-target)>.001)a.currentTime=target
  f.resumeAt=null;a.playbackRate=db.rate
  const tick=()=>{if(valid())filmPosition(f,a.currentTime)}
  // Limita leituras de layout em ecrãs de alta frequência.

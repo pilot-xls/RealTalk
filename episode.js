@@ -188,6 +188,8 @@ function filmLeave(){
 function filmPause(){
  const f=film
  if(!f)return
+ // Deixa terminar apenas a inferência em curso ao interromper a preparação.
+ if(f.preparing){f.preparing=null;if($('prepareEpisode'))$('prepareEpisode').textContent='Preparar áudio completo'}
  f.serial++;f.active=false;clearTimeout(f.timer);f.room?.pause()
  if(f.take){f.take.onended=null;f.take.pause();f.take=null}
  stopAudio()
@@ -207,6 +209,39 @@ function filmSound(){
  $('room').textContent=film.muted?'Ambiente desligado':'Ambiente ligado'
  $('room').setAttribute('aria-pressed',String(!film.muted))
 }
+// A primeira frase é mais curta do que a passagem inteira. Pode ouvir-se logo que esteja pronta.
+function filmChunks(line){
+ return line===flight.lines[0]?line.parts.map(p=>p.en):[line.en]
+}
+// Alterna só neste episódio. A preferência geral e a posição do ouvinte mantêm-se.
+function filmQuick(){
+ const f=film,resume=f.active
+ filmPause();f.device=!f.device;filmDraw()
+ if(resume)filmPlay(f.at)
+}
+// A preparação é opcional. Usa a mesma cache da leitura e só pede um excerto de cada vez.
+async function filmPrepare(){
+ const f=film,b=$('prepareEpisode')
+ if(f.preparing){f.preparing=null;b.textContent='Preparar áudio completo';return}
+ filmPause()
+ const task=f.preparing={},rate=db.rate
+ try{
+  const t=localTTS
+  if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
+  if(t.context.state!=='running')await t.context.resume()
+  for(const [k,line] of flight.lines.entries()){
+   for(const text of filmChunks(line)){
+    if(film!==f||f.preparing!==task)return
+    if(rate!==db.rate||db.engine!=='kokoro'){b.textContent='Preparar áudio completo';return}
+    b.textContent='Parar preparação · '+(k+1)+' / '+flight.lines.length
+    await getKokoro(text,storyVoice(line.who),rate)
+   }
+  }
+  if(f.preparing===task)b.textContent='Áudio preparado a '+String(rate).replace('.',',')+'× · Preparar de novo'
+ }catch{
+  if(f.preparing===task){b.textContent='Não foi possível preparar o áudio';b.disabled=true}
+ }finally{if(f.preparing===task)f.preparing=null}
+}
 // A voz do dispositivo serve de alternativa quando o Kokoro ainda não está disponível.
 function filmSpeak(line,done,fail,peek){
  const ticket=epoch,voice=line.who
@@ -224,7 +259,7 @@ function filmSpeak(line,done,fail,peek){
    u.onend=end;u.onerror=error;voiceTimeout=setTimeout(error,45000);synth.resume();synth.speak(u)
   }catch{error()}
  }
- if(db.engine!=='kokoro'||localTTS.state==='failed'){native();return}
+ if(film?.device||db.engine!=='kokoro'||localTTS.state==='failed'){native();return}
  // Prepara a voz da fala seguinte durante o parágrafo atual para reduzir os intervalos.
  ;(async()=>{
   try{
@@ -232,13 +267,24 @@ function filmSpeak(line,done,fail,peek){
    if(!t.context||t.context.state==='closed')t.context=new (window.AudioContext||window.webkitAudioContext)()
    if(t.context.state!=='running')await t.context.resume()
    if(ticket!==epoch)return
-   const buf=await getKokoro(line.en,storyVoice(voice),db.rate)
-   if(ticket!==epoch)return
-   const source=t.source=t.context.createBufferSource()
-   source.buffer=buf;source.connect(t.context.destination)
-   source.onended=()=>{source.disconnect();if(t.source===source)t.source=null;end()}
-   source.start()
-   if(peek)getKokoro(peek.en,storyVoice(peek.who),db.rate).catch(()=>{})
+   const chunks=filmChunks(line)
+   // Enquanto se ouve uma frase, prepara a próxima. Uma mudança de página cancela a cadeia.
+   async function playChunk(i){
+    const buf=await getKokoro(chunks[i],storyVoice(voice),db.rate)
+    if(ticket!==epoch||settled)return
+    const source=t.source=t.context.createBufferSource()
+    source.buffer=buf;source.connect(t.context.destination)
+    source.onended=()=>{
+     source.disconnect();if(t.source===source)t.source=null
+     if(ticket!==epoch)return
+     if(i+1<chunks.length)playChunk(i+1).catch(error)
+     else end()
+    }
+    source.start()
+    if(i+1<chunks.length)getKokoro(chunks[i+1],storyVoice(voice),db.rate).catch(()=>{})
+    else if(peek)getKokoro(filmChunks(peek)[0],storyVoice(peek.who),db.rate).catch(()=>{})
+   }
+   await playChunk(0)
   }catch{if(ticket===epoch){if(localTTS.state!=='failed')failKokoro();native()}}
  })()
 }
@@ -401,7 +447,10 @@ function filmPlayer(f){
  <div class="actions filmOptions"><button id="subBtn" onclick="filmCaptions()">${f.captions?'Ocultar legendas':'Legendas EN'}</button>
  <button id="ptBtn" onclick="filmCaptions(true)">${f.captions&&f.showPT?'Ocultar PT':'Tradução PT'}</button>
  <button id="room" aria-pressed="${!f.muted}" onclick="filmSound()">Ambiente ${f.muted?'desligado':'ligado'}</button></div>
- <small class="engineStatus">${compactStatus()}</small>
+ ${f.device?'<small>Vozes do dispositivo neste episódio</small>':'<small class="engineStatus">'+compactStatus()+'</small>'}
+ ${db.engine==='kokoro'?`<div class="actions filmOptions">
+ ${!act&&!replay&&!f.device&&localTTS.state!=='failed'?'<button id="prepareEpisode" onclick="filmPrepare()">Preparar áudio completo</button>':''}
+ ${f.device||voices.length?'<button onclick="filmQuick()">'+(f.device?'Voltar ao Kokoro':'Usar vozes do dispositivo')+'</button>':''}</div>`:''}
  ${f.finished||(!act&&!replay&&f.heard)?'<button class="primary" onclick="filmStep(1)">Interpretar o Tom</button>':''}
  </section>`
 }

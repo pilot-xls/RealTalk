@@ -51,7 +51,7 @@ function receiveAudio({data}){
   t.state=t.waiting.size?'busy':'ready';statusChanged()
  }catch{failKokoro()}
 }
-// A fila de reprodução reutiliza até 24 excertos na sessão, sem guardar áudio pessoal.
+// A fila de reprodução reutiliza até 48 excertos na sessão, sem guardar áudio pessoal.
 function getKokoro(text,voice,rate){
  const t=localTTS,key=JSON.stringify([text,voice,rate])
  if(t.cache.has(key))return t.cache.get(key)
@@ -67,7 +67,7 @@ function getKokoro(text,voice,rate){
   t.waiting.set(id,{timer,resolve,reject});t.worker.postMessage({id,voice,text,rate})
  })
  t.cache.set(key,task)
- if(t.cache.size>24)t.cache.delete(t.cache.keys().next().value)
+ if(t.cache.size>48)t.cache.delete(t.cache.keys().next().value)
  return task
 }
 function haltKokoro(){

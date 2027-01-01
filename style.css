@@ -221,3 +221,88 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  .intro .actions{gap:7px}.intro .primary{padding:10px 11px;font-size:.84rem;gap:6px}
  .intro .primary svg{width:16px}
 }
+/* A capa do episódio reutiliza as cores do terminal ao anoitecer. */
+.filmCover,.filmMast{position:relative;overflow:hidden;border-radius:26px;background:#151634 url(last-flight.webp) center 46%/cover no-repeat;color:#fff;isolation:isolate}
+.filmCover:before,.filmMast:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#0d1029ed 1%,#141633d9 28%,#13143274 50%,transparent 73%);z-index:-1}
+.filmCover>div{display:grid;gap:19px;padding:clamp(34px,4vw,62px);max-width:620px}
+.reelTag{display:inline-flex;align-items:center;gap:10px;font-size:.81rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:#ffddac}
+.filmCover h1,.filmMast h1{font-size:clamp(3rem,5.25vw,4.6rem);letter-spacing:-.055em;line-height:.98;text-wrap:balance}
+.filmCover p{font-size:1.12rem;max-width:365px;color:#eeecff}
+.filmCover small,.filmMast p{color:#e6e3ff}
+.filmCover .primary{background:#ffcf93;color:#221c31;padding:14px 22px}
+.filmCover .primary:hover{background:#ffe5bd;color:#25203a}
+.continueOld{margin-top:20px}
+.filmMast{padding:33px 4%;display:grid;gap:8px;background-position:50% 40%}
+.filmMast h1{font-size:clamp(2rem,4vw,3rem)}
+/* As quatro etapas cabem no ecrã do telemóvel e cada uma mantém uma ação principal. */
+.filmShell{max-width:1060px;margin:auto}
+.filmSteps{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0 23px;gap:4px;padding:5px;border-radius:16px;background:var(--line)}
+.filmSteps button{padding:13px 2px;color:var(--muted);border-radius:11px;gap:8px}
+.filmSteps span{font-size:.77rem;letter-spacing:.08em}
+.filmSteps [aria-pressed=true]{background:var(--paper);color:var(--accent);box-shadow:0 2px 6px #0e133217}
+.filmSteps button:disabled{opacity:.52}
+.filmLayout{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,31%);gap:22px;align-items:start}
+.filmLayout>*{min-width:0;grid-template-columns:minmax(0,1fr)}
+.filmSide .panel,.filmPanel{gap:20px;align-content:start}
+.filmSide .panel{padding:20px;gap:6px}
+.filmSide .label{margin-bottom:6px;padding:0 10px}
+.filmSide [data-chapter]{justify-content:flex-start;padding:12px 10px;text-align:left;border-radius:10px;font-size:.98rem}
+.filmSide [data-chapter] span{font-size:.8rem;color:var(--muted)}
+.filmSide [aria-current=true]{color:var(--accent);background:var(--soft)}
+.filmShell .row.flex{flex-wrap:wrap}
+.filmShell h2{font-size:1.52rem;line-height:1.25}
+.filmPanel progress{display:block;width:100%;height:8px;border:0;overflow:hidden;border-radius:6px;appearance:none;background:var(--line);accent-color:#7956ee}
+.filmPanel progress::-webkit-progress-bar{background:var(--line)}
+.filmPanel progress::-webkit-progress-value{background:#7956ee}
+.filmOptions{gap:10px 20px}
+.filmOptions button,.filmShell summary,.miniPT{color:var(--accent);font-weight:700;font-size:.91rem;cursor:pointer}
+.filmShell summary{min-height:32px;padding:5px 0}
+.filmShell details[open]>summary{margin-bottom:8px}
+.filmShell #subtitle,.filmShell blockquote,.filmCompare section,.expression{padding:18px;background:var(--soft);border-radius:15px;margin:0;overflow-wrap:anywhere;line-height:1.6}
+.filmShell #subtitle p[lang=en],.filmShell blockquote p{font-size:1.24rem}
+.filmShell #subtitle .muted,.filmShell blockquote p,.roleLead p{margin-top:8px}
+.filmControls .actions{gap:7px}.filmControls .tabs{max-width:200px}
+.filmControls #roll{min-width:145px}.filmControls .round{font-size:.8rem}
+.filmControls .tab{padding:5px 10px;min-height:34px}
+.filmPanel label input{width:auto;vertical-align:middle}
+.filmPanel audio,.filmCompare audio{max-width:100%;width:100%}
+.filmShell textarea{font-size:1rem}
+.scriptText>summary{font-size:1.03rem}
+.scriptText article{margin-top:12px;border-left:3px solid transparent;padding:12px}
+.scriptText h3{margin-top:24px}
+.scriptText article.onAir{background:var(--soft);border-left-color:var(--accent);border-radius:8px}
+.scriptText .row{color:var(--muted);font-size:.89rem;flex-wrap:wrap}
+.scriptText p{line-height:1.75;font-size:1.05rem}
+.scriptText .miniPT{font-size:.76rem;vertical-align:middle;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:3px 6px}
+.filmPT{display:block;color:var(--muted);margin:5px 0 8px}
+.filmReview,.filmReview .stack{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.filmCompare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.filmCompare section:first-child{background:var(--bg)}
+.filmCompare p,.expression p{margin-top:7px}
+.metricLine{display:flex;gap:10px 16px;flex-wrap:wrap;font-size:.95rem;color:var(--muted)}
+@media(max-width:860px){
+ .filmLayout{grid-template-columns:minmax(0,1fr)}
+ .filmCover{background-position:63% center}
+ .filmCover>div{padding:32px}
+ .filmCover p{max-width:310px}
+}
+@media(max-width:610px){
+ .filmCover{background-position:74% center;border-radius:20px}
+ .filmCover:before{background:linear-gradient(0deg,#10102afc 3%,#10102ad6 43%,#10102a10 94%)}
+ .filmCover>div{padding:163px 22px 24px;gap:12px}
+ .filmCover h1{font-size:2.68rem}.filmCover p{font-size:1rem}
+ .filmCover .actions{gap:9px 14px}.filmCover small{font-size:.79rem}
+ .filmCover .primary{padding:12px 14px}
+ .filmMast{padding:69px 18px 17px;border-radius:18px;background-position:66% 40%}
+ .filmMast:before{background:linear-gradient(0deg,#10102afd,#12133377 63%,transparent)}
+ .filmMast h1{font-size:1.7rem}.reelTag{font-size:.7rem;letter-spacing:.09em}
+ .filmSteps{gap:0;padding:4px;margin:13px 0}
+ .filmSteps button{display:grid;gap:1px;font-size:clamp(.74rem,3.2vw,.91rem);padding:9px 3px}
+ .filmSteps span{font-size:.68rem}
+ .filmShell .panel{padding:17px}.filmPanel{gap:15px}.filmCompare{grid-template-columns:1fr}
+ .filmControls .round{width:30px}.filmControls .actions{gap:5px}
+ .filmOptions{gap:9px 14px}.filmControls .source{font-size:.83rem}
+ .filmPanel .actions>button{max-width:100%}
+ .scriptText .row .actions{gap:5px}
+ .filmShell h2{font-size:1.25rem}.scriptText article{padding:9px}
+}

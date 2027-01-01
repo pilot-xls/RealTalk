@@ -24,7 +24,7 @@ function ic(i){return `<svg viewBox="0 0 24 24" fill="${['play','stop'].includes
 const $=id=>document.getElementById(id)
 const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const list=cases.flatMap(s=>s.lessons),times=['Passado','Presente','Futuro'],modes=['Escrito','Ouvido','Falado']
-const findLesson=id=>list.find(x=>x.id===id)
+const findLesson=id=>id===flight.id?flight:list.find(x=>x.id===id)
 const db={engine:'kokoro',cast:['bf_emma','bm_george'],translate:false,voices:['',''],counts:{},done:[],favorites:[],words:[],extra:[],rate:1,dark:false,last:null}
 try{Object.assign(db,JSON.parse(localStorage.getItem('realtalk.v1:'+new URL('.',location.href).pathname)))}catch{}
 // Guarda apenas o progresso e preferências neste navegador.
@@ -37,17 +37,20 @@ const nav=[['home','Início','home'],['scenes','Cenários','grid'],['book','Cade
 function header(){
  document.body.classList.toggle('dark',db.dark);document.body.classList.toggle('hidePT',!db.translate)
  bar.innerHTML=`<button class="brand" onclick="go('home')"><svg viewBox="0 0 40 40"><path fill="#6948e9" d="M4 16Q4 3 19 3H23Q37 3 37 18V21Q37 34 22 34H15L6 39L7 29Q4 26 4 20Z"/><path d="M11 17V21M16 13V25M21 9V28M26 14V23M31 17V20" stroke="white" stroke-width="2.8" stroke-linecap="round"/></svg>RealTalk</button>
- <nav>${nav.map(([key,label,icon])=>`<button onclick="go('${key}')" class="${page===key||(['scene','practice','talk'].includes(page)&&key==='scenes')?'on':''}">${ic(icon)}${label}</button>`).join('')}</nav>
+ <nav>${nav.map(([key,label,icon])=>`<button onclick="go('${key}')" class="${page===key||(page==='story'&&key==='home')||(['scene','practice','talk'].includes(page)&&key==='scenes')?'on':''}">${ic(icon)}${label}</button>`).join('')}</nav>
  <div class="account"><button class="round" aria-label="Mudar tema" onclick="db.dark=!db.dark;persist();header()">${ic(db.dark?'sun':'moon')}</button><button class="avatar" aria-label="Preferências" onclick="settings()">F</button></div>`
 }
 function popup(title,body){modal.innerHTML=`<div class="stack"><div class="row"><h2>${title}</h2><button class="round" aria-label="Fechar" onclick="modal.close()">${ic('close')}</button></div>${body}</div>`;if(!modal.open)modal.showModal();modal.scrollTop=0}
 modal.addEventListener('click',e=>{if(e.target===modal&&e.clientX>0)modal.close()})
-function settings(){popup('Preferências',`${translationButton()}<h3>Vozes em inglês</h3>${engineOptions()}<div id="voiceList" class="stack">${voiceOptions()}</div><small id="voiceNote">${engineStatus()}</small><p>Velocidade do áudio</p>${speedButtons()}<button class="border" onclick="db.dark=!db.dark;persist();header();settings()">${ic(db.dark?'sun':'moon')}Usar modo ${db.dark?'claro':'escuro'}</button><small>O progresso, o caderno e as gravações ficam neste navegador.</small>`)}
+function settings(){if(film?.rec||film?.busy)return
+ if(film)filmPause()
+ popup('Preferências',`${translationButton()}<h3>Vozes em inglês</h3>${engineOptions()}<div id="voiceList" class="stack">${voiceOptions()}</div><small id="voiceNote">${engineStatus()}</small><p>Velocidade do áudio</p>${speedButtons()}<button class="border" onclick="db.dark=!db.dark;persist();header();settings()">${ic(db.dark?'sun':'moon')}Usar modo ${db.dark?'claro':'escuro'}</button><small>O progresso, o caderno e as gravações ficam neste navegador.</small>`)}
 function speedButtons(){return `<div class="tabs">${[.75,1,1.25].map(x=>`<button class="tab ${db.rate===x?'on':''}" onclick="db.rate=${x};persist();if(player)player.playbackRate=db.rate;this.parentNode.outerHTML=speedButtons()">${String(x).replace('.',',')}×</button>`).join('')}</div>`}
 // O histórico do navegador permite voltar ao cenário depois de abrir uma conversa.
 function go(p,arg='',replace=false){
  if(recording||pending){notify('Termina primeiro a gravação.');return}
  if(modal.open)modal.close()
+ if(film)filmLeave()
  if(chat)leaveTalk();stopAudio();page=p
  if(p==='scene'){scene=cases[arg.i];time=arg.t}
  if(p==='practice'){
@@ -56,8 +59,8 @@ function go(p,arg='',replace=false){
  db.last={id:current.id,mode};persist()
  }
  if(p==='home'||p==='scenes')filter='Todos'
- if(!replace)history.pushState({p,arg},'','#'+p+(p==='practice'?'-'+arg.id:''))
- header();({home:home,scenes:catalogue,book:notebook,records:recordList,stats:stats,scene:selectTime,practice:practice,talk:()=>beginChat(arg.id)})[p]()
+ if(!replace)history.pushState({p,arg},'',p==='story'?episodeURL:'#'+p+(p==='practice'?'-'+arg.id:''))
+ header();({home:home,story:()=>filmOpen(arg),scenes:catalogue,book:notebook,records:recordList,stats:stats,scene:selectTime,practice:practice,talk:()=>beginChat(arg.id)})[p]()
  window.scrollTo(0,0)
 }
 window.onpopstate=e=>{if(recording){finish();}const {p='home',arg=''}=e.state||{};go(p,arg,true)}
@@ -69,14 +72,11 @@ function progress(s){
  const ls=lessons(s),n=ls.reduce((a,l)=>a+completed(l),0),pct=Math.round(100*n/(ls.length*3))
  return `<span class="meter row"><span class="track"><i style="width:${pct}%"></i></span>${pct}%</span>`
 }
-// O destaque acompanha a conversa aberta mais recentemente.
+// A história abre a página. O acesso à última conversa curta mantém-se logo abaixo.
 function home(){
- const last=db.last&&findLesson(db.last.id),s=last?cases[last.scene]:cases[9],featured=last||s.lessons[4]
- main.innerHTML=`<section class="hero ${s.id?'other':''}" style="--art:url(${s.id?'view'+s.id:'hero'}.webp)"><div class="intro">
- <span class="label">${ic(last?'head':'sparkle')}${last?'Continua a praticar':'Conversa em destaque'}</span>
- <h1>${last?last.name:s.name}</h1>
- <p>${last?s.name+' · '+times[last.time]+' · '+modes[db.last.mode]:s.heading}</p>
- <div class="actions"><button class="primary" onclick="lesson('${featured.id}',${last?db.last.mode:0})">${ic('play')}${last?'Continuar conversa':'Começar conversa'}</button><button class="primary tryChat" onclick="go('talk',{id:'${featured.id}'})">${ic('mic')}Conversar</button></div></div></section>
+ const last=db.last&&findLesson(db.last.id)
+ main.innerHTML=filmCover()+`
+ ${last?`<button class="item continueOld" onclick="lesson('${last.id}',${db.last.mode})">${ic('play')}<span class="grow">Continuar · ${last.name}<small>${cases[last.scene].name} · ${modes[db.last.mode]}</small></span></button>`:''}
  <div class="row section"><h2>Explorar cenários</h2><div class="filters" id="filters"></div></div><div class="grid" id="cards"></div>`
  cards()
 }
@@ -190,6 +190,7 @@ function training(){
 // Mostra as conversas que incluem esta palavra.
 function review(i){
  const w=db.words[i]
+ if(w.id===flight.id)return studyFlight(i)
  // Procura exemplos já verificados, sem inventar ocorrências para os tempos em falta.
  const matches=cases.flatMap(lessons).map(l=>({l,k:l.lines.findIndex(p=>tokens(p.en).some(t=>keyFor(t)===keyFor(w.word)))})).filter(x=>x.k!==-1)
  popup('Praticar «'+w.word+'»',`<small>Conversas disponíveis com esta palavra. Escolhe uma para praticar a escrita, o ouvido ou a fala.</small>`+
@@ -199,6 +200,7 @@ function removeWord(i){popup('Remover palavra?',`<p>Vais remover «${db.words[i]
 function notebook(){
  main.innerHTML=`<div class="stack"><h1>O meu caderno</h1><p class="muted">Palavras guardadas no contexto da conversa.</p>${translationButton()}
  ${db.words.map((w,i)=>{
+ if(w.id===flight.id)return flightEntry(w,i)
  const l=findLesson(w.id),p=l.lines[w.k]
  return `<article class="panel entry"><div><small>${cases[l.scene].name} · ${times[l.time]}</small><h2><button class="word" onclick="wordBox(${w.k},0,${i})">${w.word}</button></h2><small class="pt">${dictionary[keyFor(w.word)]||""}</small><p>${p.en} ${playBtn(l.id,w.k)}</p><p class="muted pt">${p.pt}</p>${w.note?`<p>${safe(w.note)}</p>`:''}</div><div class="actions"><button class="primary" onclick="review(${i})">Praticar</button><button class="round" aria-label="Editar nota" onclick="wordBox(${w.k},0,${i})">${ic('edit')}</button><button class="round" aria-label="Remover" onclick="removeWord(${i})">${ic('trash')}</button></div></article>`}).join('')||empty('book','O teu caderno está vazio','Toca numa palavra em inglês durante uma conversa para a guardar aqui.')}</div>`
 }
@@ -249,7 +251,8 @@ async function startRecording(){
  finally{pending=false;button.disabled=false}
 }
 function finish(){if(recording?.state==='recording')recording.stop()}
-window.addEventListener('pagehide',()=>{finish();stopAudio()})
+// Interrompe sempre o microfone ao sair da página, mesmo quando o navegador a conserva.
+window.addEventListener('pagehide',()=>{if(film){filmPause();filmStopRec(film)}finish();stopAudio()})
 function eraseClip(stamp){popup('Apagar gravação?',`<p>Esta ação é permanente.</p><button class="border danger" id="deleteAudio">Apagar</button>`)
  $('deleteAudio').onclick=()=>{const c=clips.find(r=>r.stamp===stamp);storeVoice(c,true);URL.revokeObjectURL(c.url);clips=clips.filter(r=>r!==c);modal.close();recordList()}}
 async function recordList(){
@@ -262,6 +265,7 @@ async function recordList(){
 function stats(){
  const ls=cases.flatMap(lessons)
  main.innerHTML=`<div class="stack"><h1>O teu progresso</h1><p class="muted">Uma conversa fica concluída quando praticas os três modos.</p><div class="actions violet">${ic("chat")} Sessões com personagens concluídas · ${db.sessions||0}</div>
+ ${db.flight?`<button class="item" onclick="go('story',{phase:2})">The Last Flight Home · ${db.flight.answers.filter(Boolean).length} de 8 falas · ${db.flight.heard?'História ouvida':'Escuta em curso'}</button>`:''}
  <div class="stats">${[[ls.filter(l=>completed(l)===3).length,'Conversas'],[db.done.length,'Atividades'],[db.words.length,'Palavras']].map(([n,k])=>`<div class="panel"><b>${n}</b>${k}</div>`).join('')}</div>
  ${cases.map(s=>`<button class="item" onclick="openScene(${s.id})"><span class="number">${ic(s.icon)}</span><span class="grow">${s.name}<small>${lessons(s).reduce((a,l)=>a+completed(l),0)} de ${lessons(s).length*3} atividades</small>${progress(s)}</span></button>`).join('')}<small>Os resultados ficam guardados neste navegador.</small></div>`
 }
@@ -281,7 +285,7 @@ function hearWord(i,button){
 function wordBox(k,n,index=-1,sourceId=null){
  const entry=db.words[index],l=entry?findLesson(entry.id):sourceId?findLesson(sourceId):current,pair=l.lines[k],word=entry?.word||terms(pair.en)[n],key=keyFor(word)
  const found=db.words.findIndex(v=>keyFor(v.word)===key&&v.id===l.id&&k===v.k)
- const label=dictionary[key],specific=keyFor(l.target)===key&&l.meaning?l.meaning:''
+ const label=dictionary[key],specific=l===flight?flightWords[key]||'':keyFor(l.target)===key&&l.meaning?l.meaning:''
  const selected=(examples.get(key)||[]).filter(p=>p.en!==pair.en)
  activeExamples=[{en:word},...selected.slice(0,2)]
  stopAudio()
@@ -292,7 +296,7 @@ function wordBox(k,n,index=-1,sourceId=null){
  <h3>Outros exemplos</h3>${activeExamples.slice(1).map((p,i)=>`<div class="row"><div><p lang="en">${p.en.replace(wordPattern,w=>keyFor(w)===key?'<strong class="violet">'+w+'</strong>':w)}</p><p class="muted singleTranslation" hidden>${p.pt}</p></div><button class="round violet" aria-label="Ouvir exemplo ${i+1}" onclick="hearWord(${i+1},this)">${ic('speaker')}</button></div>`).join('')}
  <label>Nota pessoal<textarea rows="2" id="note" placeholder="Escreve aqui as tuas notas…">${safe(db.words[found]?.note||'')}</textarea></label>
  ${found!==-1?`<button class="border" onclick="review(${found})">Praticar esta palavra</button>`:''}
- <small>${cases[l.scene].name} · ${times[l.time]}</small><small class="engineStatus" role="status">${compactStatus()}</small>`)
+ <small>${l===flight?flight.name:cases[l.scene].name+' · '+times[l.time]}</small><small class="engineStatus" role="status">${compactStatus()}</small>`)
  $('wordSave').onclick=()=>{
  const item={id:l.id,k,word,note:$('note').value.trim()}
  if(found<0)db.words.unshift(item);else db.words[found]=item
@@ -334,5 +338,8 @@ cases.forEach((s,i)=>times.forEach((_,t)=>{
 modal.addEventListener('close',()=>{if(playing.startsWith('test')||playing.startsWith('example'))stopAudio()})
 synth?.addEventListener?.('voiceschanged',refreshVoices)
 refreshVoices()
-history.replaceState({p:'home'},'',location.pathname)
-go('home','',true)
+// Um endereço estável permite partilhar o episódio sem mudar o endereço das restantes páginas.
+const openFilm=location.hash===episodeURL
+history.replaceState({p:openFilm?'story':'home'},'',location.pathname+(openFilm?episodeURL:''))
+go(openFilm?'story':'home','',true)
+window.addEventListener('hashchange',()=>{if(location.hash===episodeURL&&page!=='story')go('story','',true)})

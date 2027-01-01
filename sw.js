@@ -1,6 +1,6 @@
 // Atualiza a versão ao alterar os recursos locais para renovar a cache.
-const versao = "69b5ff825613713bcc24"
-const ficheiros = ["index.html","style.css","manifest.webmanifest","icon.svg","hero.webp","OFL.txt","400Regular.woff","700Bold.woff","icon-180.png","icon-192.png","icon-512.png","app.js","cases.js","dialogues.js","expansion.js","vocabulary.js","instalacao.js","audios.js","kokoro.js","speech.js","practice-chat.js","voice-worker.js","view0.webp","view1.webp","view2.webp","view3.webp","view4.webp","view5.webp","view6.webp","view7.webp","view8.webp","view9.webp"]
+const versao = "ec4ff54704e83f47d7ef"
+const ficheiros = ["400Regular.woff","700Bold.woff","OFL.txt","app.js","audios.js","cases.js","dialogues.js","episode.js","expansion.js","hero.webp","icon-180.png","icon-192.png","icon-512.png","icon.svg","index.html","instalacao.js","kokoro.js","last-flight.webp","manifest.webmanifest","practice-chat.js","speech.js","style.css","terminal.mp3","view0.webp","view1.webp","view2.webp","view3.webp","view4.webp","view5.webp","view6.webp","view7.webp","view8.webp","view9.webp","vocabulary.js","voice-worker.js"]
 // Limita a cache ao caminho desta instalação mesmo quando há outros projetos no domínio.
 const raiz = self.registration.scope
 const prefixo = 'RealTalk|' + raiz + '|'

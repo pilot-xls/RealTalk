@@ -91,6 +91,7 @@ function speakRows(rows,first,button,key,all=false,clipId=null){
  playAt(0)
 }
 function playClip(id,i,button,all=false){
+ if(id===flight.id){filmOne(i);return}
  const l=findLesson(id)
  speakRows(all?l.lines.slice(i):[l.lines[i]],i,button,id+':'+i+all,all,l.generated||l.scene>=4?null:id)
 }

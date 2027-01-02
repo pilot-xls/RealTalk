@@ -21,6 +21,23 @@ with sync_playwright() as pl:
   assert p.evaluate('film.muted && !film.room && film.track.duration>235 && film.track.duration<238')
   assert p.evaluate('document.documentElement.scrollWidth')==width
   print(name,'ready',round(time.monotonic()-before,2),'width',p.evaluate('document.documentElement.scrollWidth'))
+  # A página acaba no texto. O acesso às cenas e a interpretação mantêm-se no topo.
+  assert p.locator('.join').count()==0
+  if width<=850:
+   assert not p.locator('.sections').is_visible()
+   p.click('.sceneMenu')
+   assert p.locator('dialog[open] [data-chapter]').count()==3
+   p.keyboard.press('Escape')
+   assert not p.locator('dialog').is_visible()
+   assert p.evaluate('film.at===0 && !film.active')
+   p.click('.sceneMenu')
+   p.click('dialog [data-chapter="1"]')
+   p.wait_for_selector('#reading14 .spoken')
+   assert not p.locator('dialog').is_visible()
+   p.click('#roll')
+   p.click('.begin') if p.locator('.begin').is_visible() else p.locator('#seekTime').press('Home')
+  else:
+   assert p.locator('.sections').is_visible()
   p.click('#roll')
   p.wait_for_selector('.spoken',timeout=4000)
   p.screenshot(path='pro/'+name+'.png')
@@ -48,7 +65,7 @@ with sync_playwright() as pl:
    p.select_option('.deck select',value='1.25')
    assert p.evaluate('film.track.playbackRate==1.25')
    p.click('#roll')
-   p.click('.join');p.click('text=Ir à próxima fala')
+   p.get_by_role('button',name='02 Interpretar').click();p.click('text=Ir à próxima fala')
    p.click('text=Ouvir a deixa')
    p.wait_for_timeout(500)
    print('Clip',p.evaluate('player?.currentTime'))
@@ -60,6 +77,8 @@ with sync_playwright() as pl:
    p.wait_for_function('film.finished')
    p.click('#roll')
    p.wait_for_selector('#reading0 .spoken')
+   p.get_by_role('button',name='02 Interpretar').click()
+   p.wait_for_selector('text=Agora és o Tom')
   p.close()
  b.close()
 

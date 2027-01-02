@@ -625,7 +625,7 @@ function filmNow(l,k){
  }else $('filmProgress').value=f.finished?flight.lines.length:k+1
  $('subtitle').innerHTML=f.step!==0&&f.captions?`<p lang="en">${safe(reply?.text||l.en)}</p>${f.showPT&&!reply?'<p class="muted">'+l.pt+'</p>':''}`:'' 
  $('subtitle').hidden=f.step===0||!f.captions
- document.querySelectorAll('[data-chapter]').forEach((el,i)=>el.setAttribute('aria-current',String(i===l.chapter)))
+ document.querySelectorAll('[data-chapter]').forEach(el=>el.setAttribute('aria-current',String(Number(el.dataset.chapter)===l.chapter)))
  if(f.step===0){
   document.querySelectorAll('[data-paragraph]').forEach((el,i)=>{
    el.classList.toggle('onAir',k===i&&!f.finished)
@@ -655,11 +655,22 @@ function filmWord(k,n){
   },{once:true})
  }
 }
+// A seleção de cena conserva o leitor no mesmo lugar, mesmo num ecrã estreito.
+function chapterButtons(inDialog=false){
+ const current=flight.lines[film.at]?.chapter
+ return flight.chapters.map((title,i)=>`<button class="chapter" data-chapter="${i}" aria-current="${current===i}" onclick="${inDialog?'modal.close();':''}filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span><b>${title}</b><small>${filmClock(flightTiming[flight.starts[i]][0][0])}</small></button>`).join('')
+}
+// Fechar a lista sem escolher uma cena não altera a reprodução.
+function openChapterList(){
+ popup('Cenas',`<div class="sceneChoices">${chapterButtons(true)}</div>`)
+}
+function chapterMenu(){
+ return `<button class="sceneMenu" aria-haspopup="dialog" onclick="openChapterList()">${ic('book')} Cenas</button>`
+}
 // O leitor junta a posição, a velocidade e a apresentação do texto no mesmo painel.
 function readingDesk(f,done){
  const control=(name,label,body)=>`<button class="turnPage" aria-label="${label}" onclick="filmSeek(film.at${name})">${body}</button>`
  const steps=flightParts.map((label,i)=>`<button aria-pressed="${i===0}" ${i>1&&!done?'disabled':''} onclick="filmStep(${i})"><span>0${i+1}</span> ${label}</button>`).join('')
- const chapters=flight.chapters.map((title,i)=>`<button class="chapter" data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true);if(window.innerWidth<=850)document.querySelector('.transport').scrollIntoView({block:'start'})"><span>0${i+1}</span><b>${title}</b><small>${filmClock(flightTiming[flight.starts[i]][0][0])}</small></button>`).join('')
  return `<section class="filmShell listen">
  <div class="episodeLine"><button class="backHome" aria-label="Início" onclick="go('home')">${ic('back')}</button><div><h1 lang="en">The Last Flight Home</h1>
  <small>Episódio 01 · Ficção · Heathrow</small></div>
@@ -668,7 +679,7 @@ function readingDesk(f,done){
  <section class="readerCard">
  <div class="filmControls transport">
  <div class="row headingLine"><div><span class="overline" id="sceneNumber"></span><h2 id="sceneTitle"></h2></div>
- <button class="sceneMenu" onclick="$('chaptersBox').scrollIntoView({block:'center'})">${ic('book')} Cenas</button>
+ ${chapterMenu()}
  <small id="sceneState" role="status"></small></div>
  <div class="timeline"><time id="elapsed">0:00</time><input type="range" min="0" max="100" step="0.05" value="0" id="seekTime" aria-label="Posição no episódio" oninput="filmScrub(this)" disabled><time id="duration">${filmClock(flightLength)}</time></div>
  <div class="deck"><div class="move">${control('-1','Parágrafo anterior',ic('back'))}
@@ -689,8 +700,7 @@ function readingDesk(f,done){
  <div id="reading" role="region" aria-label="Texto da história" tabindex="0" style="--size:${db.fontSize||21}px">${flightText()}</div></div></section>
  <aside class="sections">
  <div id="chaptersBox"><div class="jacket"><div><span>THE LAST</span><strong>Flight Home</strong></div></div>
- <div class="chapterList"><div class="row"><strong>Cenas</strong><small>O último voo para casa</small></div>${chapters}</div></div>
- <button class="primary join" onclick="filmStep(1)">${ic('mic')} Entrar no papel de Tom</button>
+ <div class="chapterList"><div class="row"><strong>Cenas</strong><small>O último voo para casa</small></div>${chapterButtons()}</div></div>
  <div class="readHelp">${ic('book')}<small>Toca numa palavra para veres o significado e guardá-la no caderno. Usa <b>PT</b> para traduzir uma frase.</small></div>
  </aside></div></section>`
 }
@@ -765,7 +775,7 @@ function filmPlayer(f){
  return `<section class="panel stack filmPanel">
  ${act?'<div class="roleLead"><h2>Agora és o Tom</h2><p>Ouve a cena até chegar a tua vez. Fala por palavras tuas. Há oito momentos para improvisares e só recebes sugestões no fim.</p></div>':''}
  ${replay?`<div class="tabs"><button class="tab" aria-pressed="${!f.original}" onclick="filmVersion(false)">Com a minha voz</button><button class="tab" aria-pressed="${!!f.original}" onclick="filmVersion(true)">Original</button></div><small>Reproduz as tuas gravações em contexto. Uma resposta escrita é lida pela voz de Tom. As falas que não ensaiaste mantêm a versão original.</small>`:''}
- <div class="row flex"><h2 id="sceneTitle"></h2><small id="sceneState" role="status"></small></div>
+ <div class="row flex"><h2 id="sceneTitle"></h2>${replay?chapterMenu():''}<small id="sceneState" role="status"></small></div>
  <progress id="filmProgress" max="${flight.lines.length}" value="1" aria-label="Posição no episódio"></progress>
  <div id="subtitle" hidden></div>
  <div class="row flex filmControls"><div class="actions">
@@ -833,9 +843,8 @@ function filmDraw(){
  <div class="filmSteps">${flightParts.map((name,i)=>`<button aria-pressed="${i===f.step}" ${i>1&&!done&&i!==f.step?'disabled':blocked} onclick="filmStep(${i})"><span>0${i+1}</span> ${name}</button>`).join('')}</div>
  ${f.step===2?filmReview(f):`<div class="filmLayout"><div class="stack">
  ${f.waiting?filmPrompt(f):filmPlayer(f)}
- </div><aside class="stack filmSide">
+ </div><aside class="stack filmSide${f.step===3?' replaySide':''}">
  ${f.step===1?`<div class="panel stack"><h3>O teu papel</h3><p>Vais voltar para casa depois de uma semana em Londres. A Sarah, a tua mulher, está à tua espera.</p><small>${done} de 8 falas guardadas</small><button class="source" onclick="filmSeek(cues.find(c=>c.k>=film.at)?.k??cues[0].k)">Ir à próxima fala</button>${done?'<button class="border" onclick="filmStep(2)">Rever até aqui</button>':''}</div>`:`<div class="panel stack"><span class="label">Cenas · ≈ 4 min</span>${flight.chapters.map((title,i)=>`<button data-chapter="${i}" onclick="filmSeek(${flight.starts[i]},true)"><span>0${i+1}</span>${title}</button>`).join('')}</div>`}
- ${f.step===0?'<button class="border" onclick="filmStep(1)">Entrar no papel de Tom</button>':''}
  <small>História ficcional em inglês do dia a dia. As vozes são sintetizadas. Usa auscultadores para uma melhor experiência.</small></aside></div>`}
  </section>`
  if(f.step!==2&&!f.waiting){

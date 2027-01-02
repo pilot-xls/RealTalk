@@ -395,7 +395,10 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  .episodeLine{flex-wrap:wrap;gap:12px;margin-bottom:12px}
  .listen .filmSteps{width:100%;grid-template-columns:repeat(4,1fr);padding:4px;gap:0}
  .listen .filmSteps button{padding:8px 0;font-size:.85rem;display:block}
- .jacket{display:none}.sceneMenu{display:flex;font-size:.85rem;color:var(--accent)}
+ /* O cabeçalho dá acesso às cenas sem acrescentar um segundo bloco no fim. */
+ .listen .sections,.filmSide.replaySide{display:none}
+ .sceneMenu{display:flex;flex-shrink:0;min-height:36px;font-size:.85rem;color:var(--accent)}
+ .sceneChoices .chapter{min-height:50px}
  .sceneMenu svg{width:16px}.headingLine{align-items:center}
  #sceneState{display:none}
  #reading{max-height:clamp(280px,calc(100dvh - 395px),560px)}
@@ -420,7 +423,6 @@ dialog{max-height:88dvh;overscroll-behavior:contain}
  #reading article{grid-template-columns:24px minmax(0,1fr) 24px;gap:5px;padding:8px 1px}
  #reading .fromHere,#reading .wholePT{height:24px;margin-top:6px}
  #reading .miniPT{padding:4px}
- .sections{margin:0 5px}
 }
 @media(max-width:370px){
  .begin{display:none}.deck #roll{min-width:110px;padding-inline:5px}.deck select{margin-left:auto}
